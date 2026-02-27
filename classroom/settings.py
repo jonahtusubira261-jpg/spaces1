@@ -10,29 +10,26 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.1/ref/settings/
 """
 
-import os
-import dj_database_url
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-# ============================================================================
-# SECURITY & ENVIRONMENT CONFIGURATION
-# ============================================================================
+# Quick-start development settings - unsuitable for production
+# See https://docs.djangoproject.com/en/5.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-dev-key-only-for-local-development')
+SECRET_KEY = 'django-insecure-t+=(8+0@j7krdw)@7wep+mwz)fz=30%19#k(lri39ebh13fxso'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DEBUG', 'False').lower() == 'true'
+DEBUG = True
 
-# Koyeb provides PORT environment variable
-PORT = os.environ.get('PORT', 8000)
+# classroom/settings.py
+# Update ALLOWED_HOSTS for development
+import socket
 
 # Get local IP address for subdomain testing
-import socket
 try:
     hostname = socket.gethostname()
     local_ip = socket.gethostbyname(hostname)
@@ -40,7 +37,9 @@ try:
 except:
     LOCAL_IP = '127.0.0.1'
 
-# ALLOWED_HOSTS for Koyeb and development
+DEBUG = True
+
+# Allow subdomain testing on localhost and local IP
 ALLOWED_HOSTS = [
     '127.0.0.1',
     'localhost',
@@ -48,18 +47,12 @@ ALLOWED_HOSTS = [
     f'.127.0.0.1',
     f'.localhost',
     f'.{LOCAL_IP}',
-    '.koyeb.app',           # Koyeb default domain
-    '.koyeb.tech',          # Koyeb alternative domain
 ]
 
-# Add custom hosts from environment
-if os.environ.get('ALLOWED_HOSTS'):
-    ALLOWED_HOSTS.extend([host.strip() for host in os.environ.get('ALLOWED_HOSTS').split(',')])
+# Add middleware for institution detection
 
 
-# ============================================================================
-# APPLICATION DEFINITION
-# ============================================================================
+# Application definition
 
 INSTALLED_APPS = [
     'daphne',
@@ -79,7 +72,6 @@ INSTALLED_APPS = [
     'crispy_forms',
     'crispy_bootstrap5',
 ]
-
 CRISPY_ALLOWED_TEMPLATE_PACKS = "bootstrap5"
 CRISPY_TEMPLATE_PACK = "bootstrap5"
 
@@ -92,8 +84,9 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'classroom.middleware.NoCacheMiddleware',
-    'trends.middleware.InstitutionMiddleware',
+    'trends.middleware.InstitutionMiddleware',  # We'll create this next
 ]
+
 
 ROOT_URLCONF = 'classroom.urls'
 
@@ -113,14 +106,12 @@ TEMPLATES = [
     },
 ]
 
-# WSGI_APPLICATION = 'classroom.wsgi.application'
+#WSGI_APPLICATION = 'classroom.wsgi.application'
 
 
-# ============================================================================
-# DATABASE CONFIGURATION
-# ============================================================================
+# Database
+# https://docs.djangoproject.com/en/5.1/ref/settings/#databases
 
-# Database - Koyeb provides DATABASE_URL for PostgreSQL
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
@@ -128,19 +119,9 @@ DATABASES = {
     }
 }
 
-# If Koyeb provides DATABASE_URL (PostgreSQL), use it
-if 'DATABASE_URL' in os.environ:
-    DATABASES['default'] = dj_database_url.config(
-        default='postgresql://localhost',
-        conn_max_age=600,
-        conn_health_checks=True,
-        ssl_require=not DEBUG
-    )
 
-
-# ============================================================================
-# PASSWORD VALIDATION
-# ============================================================================
+# Password validation
+# https://docs.djangoproject.com/en/5.1/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
     {
@@ -158,120 +139,79 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
-# ============================================================================
-# INTERNATIONALIZATION
-# ============================================================================
+# Internationalization
+# https://docs.djangoproject.com/en/5.1/topics/i18n/
 
 LANGUAGE_CODE = 'en-us'
 
 TIME_ZONE = 'Africa/Kampala'
-
 USE_I18N = True
-
 USE_TZ = True
 
 
-# ============================================================================
-# STATIC & MEDIA FILES
-# ============================================================================
-
 # Static files (CSS, JavaScript, Images)
-STATIC_URL = '/static/'
-STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
-STATICFILES_DIRS = [
-    os.path.join(BASE_DIR, 'static'),
-]
-
-# Media files (uploads)
-MEDIA_URL = '/media/'
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+# https://docs.djangoproject.com/en/5.1/howto/static-files/
 
 
-# ============================================================================
-# DEFAULT PRIMARY KEY
-# ============================================================================
+
+# Default primary key field type
+# https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
-
-
-# ============================================================================
-# ASGI & CHANNELS CONFIGURATION
-# ============================================================================
-
 ASGI_APPLICATION = "classroom.asgi.application"
-
-# Redis configuration - Koyeb provides REDIS_URL
-REDIS_URL = os.environ.get('REDIS_URL', 'redis://localhost:6379')
 
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [REDIS_URL],
+            "hosts": [("127.0.0.1", 6379)],
             "capacity": 1500,
             "expiry": 10,
         },
     },
 }
 
-
-# ============================================================================
-# AUTHENTICATION
-# ============================================================================
-
 AUTH_USER_MODEL = 'trends.User'
 
-# Authentication URLs
-LOGIN_URL = '/login/'
-LOGIN_REDIRECT_URL = '/'
-LOGOUT_REDIRECT_URL = '/'
 
+# classroom/settings.py
 
-# ============================================================================
-# REDIS EXAM SETTINGS
-# ============================================================================
+# Add this at the top
+import os
+
+# Static files (CSS, JavaScript, Images)
+STATIC_URL = '/static/'
+STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')  # For production
+STATICFILES_DIRS = [
+    os.path.join(BASE_DIR, 'static'),  # For development
+]
+
+MEDIA_URL = '/media/'
+MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 
 REDIS_EXAM_ATTEMPTS_PREFIX = "exam_attempt:"
 REDIS_GRADING_QUEUE_KEY = "grading_queue"
 REDIS_AUTO_SUBMIT_KEY = "auto_submit_tasks"
+
 
 EXAM_SETTINGS = {
     'BROWSER_LEAVE_LIMIT': 3,
     'AUTO_SUBMIT_CHECK_INTERVAL': 5  # seconds
 }
 
-
-# ============================================================================
-# LOGGING CONFIGURATION
-# ============================================================================
+# Add to classroom/settings.py
 
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
-    'formatters': {
-        'verbose': {
-            'format': '{levelname} {asctime} {module} {process:d} {thread:d} {message}',
-            'style': '{',
-        },
-        'simple': {
-            'format': '{levelname} {message}',
-            'style': '{',
-        },
-        'koyeb': {
-            'format': '[%(asctime)s] %(levelname)s - %(name)s - %(message)s',
-            'datefmt': '%Y-%m-%d %H:%M:%S',
-        },
-    },
     'handlers': {
         'console': {
             'class': 'logging.StreamHandler',
-            'formatter': 'koyeb',
         },
         'file': {
             'level': 'DEBUG',
             'class': 'logging.FileHandler',
-            'filename': os.path.join(BASE_DIR, 'django.log'),
-            'formatter': 'verbose',
+            'filename': 'debug.log',
         },
     },
     'loggers': {
@@ -287,52 +227,13 @@ LOGGING = {
         },
         'exams': {
             'handlers': ['console', 'file'],
-            'level': 'DEBUG' if DEBUG else 'INFO',
-            'propagate': False,
-        },
-        'trends': {
-            'handlers': ['console', 'file'],
-            'level': 'INFO',
-            'propagate': False,
-        },
-        'channels': {
-            'handlers': ['console'],
-            'level': 'WARNING',
+            'level': 'DEBUG',
             'propagate': False,
         },
     },
 }
 
-
-# ============================================================================
-# PRODUCTION SECURITY SETTINGS
-# ============================================================================
-
-if not DEBUG:
-    # Security settings
-    SECURE_SSL_REDIRECT = True
-    SECURE_HSTS_SECONDS = 31536000  # 1 year
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
-    SECURE_CONTENT_TYPE_NOSNIFF = True
-    SECURE_BROWSER_XSS_FILTER = True
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
-    X_FRAME_OPTIONS = 'DENY'
-    
-    # For Koyeb proxy
-    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-    
-    # Logging in production
-    LOGGING['handlers']['console']['level'] = 'WARNING'
-    
-    # Database optimizations for production
-    if 'default' in DATABASES and DATABASES['default'].get('ENGINE', '').endswith('postgresql'):
-        DATABASES['default']['CONN_MAX_AGE'] = 300  # 5 minutes
-        DATABASES['default']['OPTIONS'] = {
-            'connect_timeout': 10,
-            'keepalives': 1,
-            'keepalives_idle': 30,
-            'keepalives_interval': 10,
-            'keepalives_count': 5,
-        }
+# classroom/settings.py - Add login URL configuration
+LOGIN_URL = '/login/'
+LOGIN_REDIRECT_URL = '/'
+LOGOUT_REDIRECT_URL = '/'

@@ -1,142 +1,82 @@
 {% extends 'base.html' %}
 
-{% block content %}
-<div class="container">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2>My Dashboard</h2>
-        <a href="{% url 'create_trend' %}" class="btn btn-primary">
-            <i class="bi bi-plus-circle"></i> Create New Space
-        </a>
-    </div>
+{% block title %}Dashboard | Spaces{% endblock %}
 
-    <div class="card mb-4">
-        <div class="card-header bg-primary text-white">
-            <h4 class="mb-0">My Study Spaces</h4>
-        </div>
-        <div class="card-body">
-            {% if trends %}
-            <div class="row row-cols-1 row-cols-md-2 g-4">
-                {% for trend in trends %}
-                <div class="col">
-                    <div class="card h-100">
-                        <div class="card-body">
-                            <h5 class="card-title">
-                                <a href="#">{{ trend.title }}</a>
-                                <span class="badge bg-info float-end">
-                                    {{ trend.get_space_type_display }}
-                                </span>
-                            </h5>
-                            <p class="card-text">{{ trend.description|truncatechars:100 }}</p>
-                            <div class="d-flex justify-content-between">
-                                <small class="text-muted">
-                                    <i class="bi bi-people"></i> 12 participants
-                                </small>
-                                <small class="text-muted">
-                                    Created: {{ trend.created_at|date:"M d, Y" }}
-                                </small>
+{% block content %}
+<header class="mb-10">
+    <div class="flex items-center gap-2 mb-3">
+        <span class="h-1.5 w-10 bg-[#d4af37] rounded-full"></span>
+        <span class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Personal Workspace</span>
+    </div>
+    <h1 class="text-4xl md:text-5xl font-extrabold text-slate-900 tracking-tight">
+        Hello, <span class="text-blue-600">{{ user.username|title }}</span>.
+    </h1>
+    <p class="text-slate-500 mt-2 font-medium">Your academic progress at a glance.</p>
+</header>
+
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+    
+    <div class="md:col-span-2 space-y-6">
+        <section class="glass-card rounded-[2rem] p-8">
+            <div class="flex items-center justify-between mb-8">
+                <h3 class="text-xl font-bold text-slate-900">Recent Exams</h3>
+                <a href="{% url 'exams:exam_set_list' %}" class="text-sm font-bold text-blue-600">View All</a>
+            </div>
+            
+            <div class="space-y-4">
+                {% if recent_attempts %}
+                    {% for attempt in recent_attempts %}
+                    <div class="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100 group hover:border-blue-200 transition">
+                        <div class="flex items-center gap-4">
+                            <div class="w-12 h-12 bg-white rounded-xl shadow-sm flex items-center justify-center text-blue-600 border border-slate-100">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" stroke-width="2"/></svg>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-slate-800">{{ attempt.exam_set.title }}</h4>
+                                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ attempt.get_status_display }}</p>
                             </div>
                         </div>
+                        <a href="{% url 'exams:exam_result' attempt.id %}" class="px-5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white transition">Review</a>
                     </div>
-                </div>
-                {% endfor %}
+                    {% endfor %}
+                {% else %}
+                    <div class="text-center py-12 border-2 border-dashed border-slate-100 rounded-3xl">
+                        <p class="text-slate-400 text-sm font-medium">No recent attempts. Ready to start?</p>
+                        <a href="{% url 'exams:exam_set_list' %}" class="mt-4 inline-block px-6 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold shadow-lg shadow-blue-200">Browse Exams</a>
+                    </div>
+                {% endif %}
             </div>
-            {% else %}
-            <div class="text-center py-5">
-                <i class="bi bi-emoji-frown display-1 text-muted"></i>
-                <h4 class="mt-3">No spaces created yet</h4>
-                <p>Create your first study space to get started!</p>
-                <a href="{% url 'create_trend' %}" class="btn btn-primary">
-                    Create Your First Space
-                </a>
-            </div>
-            {% endif %}
-        </div>
+        </section>
     </div>
 
-    <div class="row">
-        <div class="col-md-6">
-            <div class="card mb-4">
-                <div class="card-header bg-success text-white">
-                    <h4 class="mb-0">Quick Actions</h4>
-                </div>
-                <div class="card-body">
-                    <div class="d-grid gap-2">
-                        <a href="{% url 'system_create' %}" class="btn btn-outline-success">
-                            <i class="bi bi-journal-bookmark"></i> Add Curriculum
-                        </a>
-                        <a href="{% url 'subject_create' %}" class="btn btn-outline-success">
-                            <i class="bi bi-journal-text"></i> Add Subject
-                        </a>
-                        <a href="{% url 'create_domain' %}" class="btn btn-outline-success">
-                            <i class="bi bi-lightbulb"></i> Add Skill Domain
-                        </a>
-                        {% if user.profile.role == 'institution' %}
-                        <a href="{% url 'create_institution' %}" class="btn btn-outline-success">
-                            <i class="bi bi-building"></i> Register Institution
-                        </a>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-        </div>
+    <div class="space-y-6">
         
-        <div class="col-md-6">
-            <div class="card mb-4">
-                <div class="card-header bg-info text-white">
-                    <h4 class="mb-0">My Resources</h4>
-                </div>
-                <div class="card-body">
-                    <div class="list-group">
-                        <a href="#" class="list-group-item list-group-item-action">
-                            <i class="bi bi-journals"></i> Mathematics Notes (Primary 7)
-                        </a>
-                        <a href="#" class="list-group-item list-group-item-action">
-                            <i class="bi bi-file-earmark-pdf"></i> Science Revision Guide
-                        </a>
-                        <a href="#" class="list-group-item list-group-item-action">
-                            <i class="bi bi-film"></i> Critical Thinking Workshop
-                        </a>
-                        <a href="#" class="list-group-item list-group-item-action">
-                            <i class="bi bi-link-45deg"></i> English Grammar Resources
-                        </a>
-                    </div>
-                </div>
+        {% if user.profile.role == 'setter' or user.is_staff %}
+        <section class="glass-card rounded-[2rem] p-6 bg-slate-900 text-white border-none">
+            <h3 class="text-lg font-bold mb-6 text-[#d4af37]">Creator Studio</h3>
+            <div class="space-y-3">
+                <a href="{% url 'exams:exam_set_create' %}" class="flex items-center justify-between p-4 bg-white/10 rounded-2xl hover:bg-[#d4af37] hover:text-slate-900 transition group">
+                    <span class="text-sm font-bold">New Exam</span>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-width="2"/></svg>
+                </a>
+                <a href="{% url 'exams:grading_dashboard' %}" class="flex items-center justify-between p-4 bg-white/10 rounded-2xl hover:bg-white/20 transition">
+                    <span class="text-sm font-bold">Grading</span>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2" stroke-width="2"/></svg>
+                </a>
             </div>
-        </div>
-    </div>
-    
-    <div class="card mt-4">
-        <div class="card-header bg-warning text-dark">
-            <h4 class="mb-0">Quick Navigation</h4>
-        </div>
-        <div class="card-body">
-            <div class="row text-center">
-                <div class="col-md-3 mb-3">
-                    <a href="{% url 'create_level' %}" class="btn btn-outline-warning w-100">
-                        <i class="bi bi-ladder display-5 d-block mb-2"></i>
-                        Add Education Level
-                    </a>
+        </section>
+        {% endif %}
+
+        <section class="glass-card rounded-[2rem] p-7 bg-gradient-to-br from-blue-600 to-blue-800 text-white shadow-xl shadow-blue-200">
+            <div class="flex items-center gap-3 mb-4">
+                <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-[#d4af37]" fill="currentColor" viewBox="0 0 20 20"><path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z"></path></svg>
                 </div>
-                <div class="col-md-3 mb-3">
-                    <a href="{% url 'create_topic' %}" class="btn btn-outline-warning w-100">
-                        <i class="bi bi-bookmark-plus display-5 d-block mb-2"></i>
-                        Add Topic
-                    </a>
-                </div>
-                <div class="col-md-3 mb-3">
-                    <a href="{% url 'edit_profile' %}" class="btn btn-outline-warning w-100">
-                        <i class="bi bi-person-gear display-5 d-block mb-2"></i>
-                        Update Profile
-                    </a>
-                </div>
-                <div class="col-md-3 mb-3">
-                    <a href="{% url 'logout' %}" class="btn btn-outline-danger w-100">
-                        <i class="bi bi-box-arrow-right display-5 d-block mb-2"></i>
-                        Logout
-                    </a>
-                </div>
+                <h3 class="text-lg font-bold">Study Trends</h3>
             </div>
-        </div>
+            <p class="text-blue-100 text-sm mb-6">Review your performance trends to optimize your study schedule.</p>
+            <a href="{% url 'trend_list' %}" class="block w-full py-3 bg-white text-blue-700 text-center rounded-2xl font-bold text-xs">View Insights</a>
+        </section>
     </div>
 </div>
 {% endblock %}

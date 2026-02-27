@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spaces | Learning Reimagined</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #020617; }
+        .nav-hidden { transform: translateY(-110%); }
+        .bottom-nav-hidden { transform: translateY(110%); }
+        .glass { background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(12px); border-color: rgba(51, 65, 85, 0.5); }
+    </style>
+</head>
+<body class="text-slate-200">
+
+    <nav id="top-nav" class="fixed top-0 w-full z-50 glass border-b transition-transform duration-300">
+        <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 bg-cyan-500 rounded-lg flex items-center justify-center font-bold text-white">S</div>
+                <span class="text-xl font-extrabold tracking-tight text-white">SPACES</span>
+            </div>
+            <div class="hidden md:flex gap-8 text-sm font-medium text-slate-400">
+                <a href="#" class="hover:text-cyan-400 transition">Dashboard</a>
+                <a href="#" class="hover:text-cyan-400 transition">Resources</a>
+                <a href="#" class="hover:text-cyan-400 transition">Community</a>
+            </div>
+            <div class="flex items-center gap-4">
+                <div class="text-right hidden sm:block">
+                    <p class="text-xs text-slate-500">Credits</p>
+                    <p class="text-sm font-bold text-cyan-400">1,250</p>
+                </div>
+                <div class="w-10 h-10 rounded-full bg-slate-800 border border-slate-700"></div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="pt-32 pb-24 px-6 max-w-5xl mx-auto">
+        <section class="text-center mb-16">
+            <span class="px-4 py-1.5 rounded-full bg-cyan-500/10 text-cyan-400 text-xs font-bold tracking-widest uppercase">Welcome back, Jonah</span>
+            <h1 class="text-5xl md:text-7xl font-extrabold text-white mt-6 mb-4 tracking-tight">Master your <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">Curriculum.</span></h1>
+            <p class="text-slate-400 text-lg max-w-2xl mx-auto">Access your exams, track your progress in real-time, and compete with the top students in Uganda.</p>
+        </section>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="md:col-span-2 glass border rounded-3xl p-8 hover:border-cyan-500/50 transition group">
+                <h3 class="text-2xl font-bold text-white mb-2">Active Exams</h3>
+                <p class="text-slate-400 mb-6">You have 3 exams pending for the Soso Engine certification.</p>
+                <div class="space-y-3">
+                    <div class="bg-slate-800/50 p-4 rounded-2xl flex justify-between items-center">
+                        <span>Mathematics Paper 1</span>
+                        <button class="text-cyan-400 font-bold text-sm">Resume →</button>
+                    </div>
+                </div>
+            </div>
+            <div class="glass border rounded-3xl p-8 bg-gradient-to-br from-purple-500/10 to-transparent">
+                <h3 class="text-xl font-bold text-white mb-4">Rankings</h3>
+                <div class="flex items-end gap-2 mb-4">
+                    <span class="text-4xl font-black text-white">#12</span>
+                    <span class="text-slate-500 pb-1">Top 2%</span>
+                </div>
+                <button class="w-full py-3 bg-white text-black rounded-xl font-bold text-sm">View Leaderboard</button>
+            </div>
+        </div>
+
+        <div class="h-screen mt-10 text-slate-700 italic">Scroll down to see the nav disappear...</div>
+    </main>
+
+    <nav id="bottom-nav" class="fixed bottom-6 left-1/2 -translate-x-1/2 w-[90%] max-w-md z-50 glass border rounded-2xl transition-transform duration-300 shadow-2xl">
+        <div class="flex justify-around items-center h-16">
+            <button class="flex flex-col items-center gap-1 text-cyan-400">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+                <span class="text-[10px] font-bold">HOME</span>
+            </button>
+            <button class="flex flex-col items-center gap-1 text-slate-500 hover:text-white">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
+                <span class="text-[10px] font-bold uppercase">Exams</span>
+            </button>
+            <button class="flex flex-col items-center gap-1 text-slate-500 hover:text-white">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
+                <span class="text-[10px] font-bold uppercase">Trends</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        let lastScrollY = window.scrollY;
+        const topNav = document.getElementById('top-nav');
+        const bottomNav = document.getElementById('bottom-nav');
+
+        window.addEventListener('scroll', () => {
+            if (window.scrollY > lastScrollY && window.scrollY > 100) {
+                // Scrolling Down
+                topNav.classList.add('nav-hidden');
+                bottomNav.classList.add('bottom-nav-hidden');
+            } else {
+                // Scrolling Up
+                topNav.classList.remove('nav-hidden');
+                bottomNav.classList.remove('bottom-nav-hidden');
+            }
+            lastScrollY = window.scrollY;
+        });
+    </script>
+</body>
+</html>

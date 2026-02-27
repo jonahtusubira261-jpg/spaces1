@@ -1,318 +1,104 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
-{% load static %}
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Uganda eLearning{% endblock %}</title>
-    
-    <!-- External CSS -->
-    <link rel="stylesheet" href="{% static 'css/styles.css' %}">
-    
-    <!-- Ion Icons -->
-    <script type="module" src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.esm.js"></script>
-    <script nomodule src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.js"></script>
-    
-    <!-- Inline Styles for Critical Elements -->
+    <title>Spaces | {% block title %}Dashboard{% endblock %}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
-        /* === ROOT VARIABLES === */
-        :root {
-            --primary: #ffffff;       /* White */
-            --secondary: #f0f2f5;     /* Light Gray */
-            --accent: #8b0000;        /* Maroon */
-            --light-green: #e6f7ee;   /* Light Green */
-            --text-dark: #333333;     /* Dark text */
-            --text-light: #777777;    /* Light text */
-            --transition: all 0.3s ease;
-            --shadow-sm: 0 2px 6px rgba(0,0,0,0.05);
-            --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
-            --shadow-lg: 0 8px 20px rgba(0,0,0,0.12);
-            --radius-sm: 8px;
-            --radius-md: 16px;
-            --radius-lg: 24px;
-        }
-
-        /* === MAGIC NAVIGATION === */
-        .magic-nav {
-            position: fixed;
-            bottom: 0;
-            width: 100%;
-            max-width: 500px;
-            height: 80px;
-            background: var(--primary);
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            border-radius: 15px 15px 0 0;
-            box-shadow: 0 -5px 25px rgba(0, 0, 0, 0.1);
-            overflow: visible;
-            z-index: 1000;
-            left: 50%;
-            transform: translateX(-50%);
-            border-top: 1px solid rgba(0,0,0,0.1);
-        }
+        :root { --gold: #d4af37; --oxford-blue: #1e293b; --royal-blue: #2563eb; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f8fafc; }
         
-        .magic-nav ul {
-            display: flex;
-            width: 100%;
-            position: relative;
-            padding: 0 10px;
-            margin: 0;
-        }
+        /* Smooth Nav Transitions */
+        .nav-hidden { transform: translateY(-110%); }
+        .bottom-nav-hidden { transform: translateY(150%); }
         
-        .magic-nav ul li {
-            position: relative;
-            list-style: none;
-            flex: 1;
-            height: 80px;
-            z-index: 2;
-            display: flex;
-            justify-content: center;
-        }
-        
-        .magic-nav ul li a {
-            position: relative;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            flex-direction: column;
-            width: 100%;
-            text-align: center;
-            font-weight: 500;
-            text-decoration: none;
-        }
-        
-        .magic-nav ul li a .icon {
-            position: relative;
-            display: block;
-            line-height: 80px;
-            font-size: 1.7em;
-            text-align: center;
-            transition: 0.5s;
-            color: var(--text-light);
-            z-index: 10;
-        }
-        
-        .magic-nav ul li.active a .icon {
-            transform: translateY(-40px);
-            color: var(--primary);
-        }
-        
-        .magic-nav ul li a .text {
-            position: absolute;
-            color: var(--text-light);
-            font-weight: 600;
-            font-size: 0.75em;
-            letter-spacing: 0.05em;
-            transition: 0.3s;
-            opacity: 0;
-            transform: translateY(20px);
-        }
-        
-        .magic-nav ul li.active a .text {
-            opacity: 1;
-            transform: translateY(10px);
-            color: var(--primary);
-        }
-        
-        .magic-indicator {
-            position: absolute;
-            top: -40px;
-            width: 70px;
-            height: 70px;
-            background: var(--accent);
-            border-radius: 50%;
-            border: 6px solid var(--secondary);
-            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-            z-index: 1;
-            left: 0;
-            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
-        }
-        
-        .magic-indicator::before {
-            content: '';
-            position: absolute;
-            top: 50%;
-            left: -22px;
-            width: 20px;
-            height: 20px;
-            background: transparent;
-            border-top-right-radius: 20px;
-            box-shadow: 0 -10px 0 0 var(--secondary);
-        }
-        
-        .magic-indicator::after {
-            content: '';
-            position: absolute;
-            top: 50%;
-            right: -22px;
-            width: 20px;
-            height: 20px;
-            background: transparent;
-            border-top-left-radius: 20px;
-            box-shadow: 0 -10px 0 0 var(--secondary);
-        }
+        /* Theme Elements */
+        .gold-gradient { background: linear-gradient(135deg, #d4af37 0%, #f1d592 100%); }
+        .glass-card { background: white; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+        .active-tab { color: var(--royal-blue) !important; font-weight: 800; }
     </style>
-    
-    {% block extra_css %}
-    <!-- Extra CSS for specific pages -->
-    {% endblock %}
+    {% block extra_head %}{% endblock %}
 </head>
-<body>
-    <!-- === TOP NAVIGATION BAR === -->
-    <nav class="top-navbar">
-        <div class="brand">
-            <ion-icon name="school-outline"></ion-icon>
-            <span>Uganda eLearning</span>
-            {% if user.is_staff %}
-            <li class="nav-item">
-                <a class="nav-link" href="{% url 'admin_dashboard' %}">
-                    <i class="bi bi-speedometer2"></i> Admin Dashboard
-                </a>
-            </li>
-            {% endif %}            
-        </div>
-        
-        <div class="user-info">
-            {% if user.is_authenticated %}
-                <span class="username">{{ user.username }}</span>
-                <div class="auth-links">
-                    <a href="{% url 'edit_profile' %}" class="btn btn-outline">
-                        <ion-icon name="person-outline"></ion-icon>
-                        <span>Profile</span>
-                    </a>
-                    <a href="{% url 'logout' %}" class="btn btn-primary">
-                        <ion-icon name="log-out-outline"></ion-icon>
-                        <span>Logout</span>
-                    </a>
+<body class="text-slate-800">
+
+    <nav id="top-nav" class="fixed top-0 w-full z-50 bg-white/80 backdrop-blur-md border-b border-slate-200 transition-transform duration-300">
+        <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+            <a href="{% url 'dashboard' %}" class="flex items-center gap-2">
+                <div class="w-9 h-9 gold-gradient rounded-lg flex items-center justify-center shadow-sm">
+                    <span class="text-white font-extrabold text-xl">S</span>
                 </div>
-            {% else %}
-                <div class="auth-links">
-                    <a href="{% url 'login' %}" class="btn btn-outline">
-                        <ion-icon name="log-in-outline"></ion-icon>
-                        <span>Login</span>
-                    </a>
-                    <a href="{% url 'register' %}" class="btn btn-primary">
-                        <ion-icon name="person-add-outline"></ion-icon>
-                        <span>Register</span>
-                    </a>
-                </div>
-            {% endif %}
-        </div>
-    </nav>
-    
-    <!-- === MAIN CONTENT AREA === -->
-    <div class="container">
-        <div class="content">
-            {% if messages %}
-                {% for message in messages %}
-                    <div class="alert alert-{% if message.tags == 'error' %}error{% else %}success{% endif %}">
-                        {{ message }}
-                    </div>
-                {% endfor %}
-            {% endif %}
+                <span class="text-xl font-extrabold tracking-tighter text-slate-900 uppercase">Spaces</span>
+            </a>
             
-            {% block content %}
-            <!-- Page content will be injected here -->
-            <div class="card">
-                <h2 class="card-title">
-                    <ion-icon name="rocket-outline"></ion-icon>
-                    Welcome to Uganda eLearning
-                </h2>
-                <p>This is your dashboard. Here you can access all educational resources and tools.</p>
-                <p>Select an option from the navigation below to get started.</p>
-                
-                <div class="features">
-                    <div class="feature-card">
-                        <ion-icon name="book-outline"></ion-icon>
-                        <h3>Study Materials</h3>
-                        <p>Access textbooks, notes, and learning resources.</p>
-                    </div>
-                    
-                    <div class="feature-card">
-                        <ion-icon name="reader-outline"></ion-icon>
-                        <h3>Exams & Quizzes</h3>
-                        <p>Test your knowledge with practice exams.</p>
-                    </div>
-                    
-                    <div class="feature-card">
-                        <ion-icon name="people-outline"></ion-icon>
-                        <h3>Collaborate</h3>
-                        <p>Join study groups and collaborate with peers.</p>
-                    </div>
+            <div class="flex items-center gap-4">
+                <div class="text-right hidden sm:block border-r border-slate-200 pr-4">
+                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Credits</p>
+                    <p class="text-sm font-bold text-blue-600">1,250 <span class="text-[#d4af37]">Cr</span></p>
+                </div>
+                <div class="w-10 h-10 rounded-full border-2 border-[#d4af37] p-0.5">
+                    <img src="https://ui-avatars.com/api/?name={{ user.username }}&background=1e293b&color=fff" class="rounded-full" alt="User">
                 </div>
             </div>
-            {% endblock %}
         </div>
-    </div>
-    
-    <!-- === MAGIC NAVIGATION BAR (AUTHENTICATED USERS) === -->
-    {% if user.is_authenticated %}
-    <nav class="magic-nav">
-        <ul>
-            <li class="list {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}" data-index="0">
-                <a href="{% url 'dashboard' %}">
-                    <span class="icon"><ion-icon name="home-outline"></ion-icon></span>
-                    <span class="text">Home</span>
-                </a>
-            </li>
-            <li class="list {% if 'study' in request.resolver_match.namespace %}active{% endif %}" data-index="1">
-                <a href="{% url 'study:resource_list' %}">
-                    <span class="icon"><ion-icon name="library-outline"></ion-icon></span>
-                    <span class="text">Study</span>
-                </a>
-            </li>
-            <li class="list {% if 'exams' in request.resolver_match.app_names %}active{% endif %}" data-index="2">
-                <a href="{% url 'exams:exam_set_list' %}">
-                    <span class="icon"><ion-icon name="reader-outline"></ion-icon></span>
-                    <span class="text">Exams</span>
-                </a>
-            </li>
-            <li class="list {% if request.resolver_match.url_name == 'edit_profile' %}active{% endif %}" data-index="3">
-                <a href="{% url 'edit_profile' %}">
-                    <span class="icon"><ion-icon name="person-outline"></ion-icon></span>
-                    <span class="text">Profile</span>
-                </a>
-            </li>
-        </ul>
-        <div class="magic-indicator" id="magicIndicator"></div>
     </nav>
-    
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const listItems = document.querySelectorAll('.magic-nav .list');
-            const indicator = document.getElementById('magicIndicator');
-            const nav = document.querySelector('.magic-nav');
+
+    <main class="pt-24 pb-32 px-4 md:px-6 max-w-6xl mx-auto min-h-screen">
+        {% block content %}{% endblock %}
+    </main>
+
+    <nav id="bottom-nav" class="fixed bottom-6 left-1/2 -translate-x-1/2 w-[95%] max-w-md z-50 bg-white/90 backdrop-blur-lg border border-slate-200 rounded-full transition-transform duration-300 shadow-2xl">
+        <div class="flex justify-between items-center h-16 px-6">
             
-            if (indicator && nav && listItems.length) {
-                function updateIndicatorPosition() {
-                    const activeItem = document.querySelector('.magic-nav .list.active');
-                    if (!activeItem) return;
-                    
-                    const navRect = nav.getBoundingClientRect();
-                    const itemRect = activeItem.getBoundingClientRect();
-                    const centerPosition = (itemRect.left - navRect.left) + (itemRect.width / 2) - (indicator.offsetWidth / 2);
-                    
-                    indicator.style.left = centerPosition + 'px';
-                }
-                
-                updateIndicatorPosition();
-                window.addEventListener('resize', updateIndicatorPosition);
-                
-                listItems.forEach(item => {
-                    item.addEventListener('click', function(e) {
-                        listItems.forEach(i => i.classList.remove('active'));
-                        this.classList.add('active');
-                        updateIndicatorPosition();
-                    });
-                });
+            <a href="{% url 'dashboard' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'dashboard' %}active-tab{% else %}text-slate-400{% endif %}">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke-width="2"/></svg>
+                <span class="text-[8px] font-bold uppercase mt-1">Home</span>
+            </a>
+
+            <a href="{% url 'exams:exam_set_list' %}" class="flex flex-col items-center transition {% if 'exams' in request.path %}active-tab{% else %}text-slate-400{% endif %}">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2" stroke-width="2"/></svg>
+                <span class="text-[8px] font-bold uppercase mt-1">Exams</span>
+            </a>
+
+            {% if user.profile.role == 'setter' or user.is_staff %}
+            <div class="relative -top-5">
+                <a href="{% url 'exams:exam_set_create' %}" class="w-14 h-14 gold-gradient rounded-full flex items-center justify-center shadow-lg border-4 border-white text-white transform hover:scale-110 transition active:scale-95">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-width="3" stroke-linecap="round"/></svg>
+                </a>
+            </div>
+            {% endif %}
+
+            <a href="{% url 'trend_list' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'trend_list' %}active-tab{% else %}text-slate-400{% endif %}">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" stroke-width="2"/></svg>
+                <span class="text-[8px] font-bold uppercase mt-1">Study</span>
+            </a>
+
+            <a href="{% url 'edit_profile' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'edit_profile' %}active-tab{% else %}text-slate-400{% endif %}">
+                <div class="w-6 h-6 rounded-full bg-slate-200 border border-slate-300 overflow-hidden">
+                    <img src="https://ui-avatars.com/api/?name={{ user.username }}" alt="">
+                </div>
+                <span class="text-[8px] font-bold uppercase mt-1">Me</span>
+            </a>
+        </div>
+    </nav>
+
+    <script>
+        let lastScrollY = window.scrollY;
+        const topNav = document.getElementById('top-nav');
+        const bottomNav = document.getElementById('bottom-nav');
+
+        window.addEventListener('scroll', () => {
+            if (window.scrollY > lastScrollY && window.scrollY > 50) {
+                topNav.classList.add('nav-hidden');
+                bottomNav.classList.add('bottom-nav-hidden');
+            } else {
+                topNav.classList.remove('nav-hidden');
+                bottomNav.classList.remove('bottom-nav-hidden');
             }
+            lastScrollY = window.scrollY;
         });
     </script>
-    {% endif %}
-    
-    {% block extra_js %}
-    <!-- Extra JavaScript for specific pages -->
-    {% endblock %}
 </body>
 </html>
