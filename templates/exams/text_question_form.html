@@ -1,49 +1,210 @@
-{% extends "exams/question_form.html" %}
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}
+{% if question %}Update Text Question{% else %}Add Text Question{% endif %} | Spaces
+{% endblock %}
 
 {% block content %}
-<div class="card">
-    <h2 class="card-title">
-        <ion-icon name="add-outline"></ion-icon>
-        {% if object %}Update Text Question{% else %}Add New Text Question{% endif %}
-    </h2>
-    
-    <form method="post">
-        {% csrf_token %}
-        
-        <div class="mb-4">
-            <label class="block mb-2 font-medium">Question Text</label>
-            {{ form.text }}
-        </div>
-        
-        <div class="mb-4">
-            <label class="block mb-2 font-medium">Points</label>
-            {{ form.points }}
-        </div>
-        
-        <div class="mb-4">
-            <label class="block mb-2 font-medium">Order</label>
-            {{ form.order }}
-        </div>
-        
-        <div class="mb-4">
-            <label class="block mb-2 font-medium">Reference Answer (Optional)</label>
-            {{ form.reference_answer }}
-            <p class="text-sm text-gray-500 mt-1">This will be shown to graders</p>
-        </div>
-        
-        <div class="mb-4">
-            <label class="block mb-2 font-medium">Maximum Answer Length</label>
-            {{ form.max_length }}
-        </div>
-        
-        <div class="mt-6">
-            <button type="submit" class="btn btn-primary">
-                {% if object %}Update{% else %}Create{% endif %} Question
-            </button>
-            <a href="{% url 'exams:exam_set_detail' pk=exam_set.id %}" class="btn btn-outline ml-3">
-                Cancel
+<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <!-- Header -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-slate-800">
+            {% if question %}Update Text Question{% else %}Add New Text Question{% endif %}
+        </h1>
+        <div class="flex items-center mt-2">
+            <span class="text-slate-600">Exam Set:</span>
+            <a href="{% url 'exams:exam_set_detail' exam_set.id %}" class="ml-2 text-blue-600 hover:underline font-medium">
+                {{ exam_set.title }}
             </a>
         </div>
-    </form>
+        <p class="text-sm text-slate-500 mt-2">
+            Text questions require manual grading. Provide a reference answer and set character limits.
+        </p>
+    </div>
+
+    <!-- Form Card -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <form method="post" id="text-question-form">
+            {% csrf_token %}
+            
+            <!-- Question Text Section -->
+            <div class="p-6 border-b border-slate-100">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Question Details</h2>
+                
+                <!-- Question Text -->
+                <div class="mb-6">
+                    <label for="{{ form.text.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+                        Question Text <span class="text-red-500">*</span>
+                    </label>
+                    <textarea name="{{ form.text.name }}" 
+                              id="{{ form.text.id_for_label }}"
+                              rows="4"
+                              class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                              placeholder="Enter your question here...">{{ form.text.value|default:'' }}</textarea>
+                    {% if form.text.errors %}
+                    <p class="mt-2 text-sm text-red-600">{{ form.text.errors.0 }}</p>
+                    {% endif %}
+                </div>
+
+                <!-- Points and Order -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <label for="{{ form.points.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+                            Points <span class="text-red-500">*</span>
+                        </label>
+                        <input type="number" name="{{ form.points.name }}" 
+                               id="{{ form.points.id_for_label }}"
+                               value="{{ form.points.value|default:'1' }}"
+                               min="1"
+                               class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        {% if form.points.errors %}
+                        <p class="mt-2 text-sm text-red-600">{{ form.points.errors.0 }}</p>
+                        {% endif %}
+                    </div>
+                    <div>
+                        <label for="{{ form.order.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+                            Order <span class="text-red-500">*</span>
+                        </label>
+                        <input type="number" name="{{ form.order.name }}" 
+                               id="{{ form.order.id_for_label }}"
+                               value="{{ form.order.value|default:'1' }}"
+                               min="1"
+                               class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        {% if form.order.errors %}
+                        <p class="mt-2 text-sm text-red-600">{{ form.order.errors.0 }}</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grading Guidelines Section -->
+            <div class="p-6 border-b border-slate-100 bg-slate-50/50">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Grading Guidelines</h2>
+                
+                <!-- Reference Answer -->
+                <div class="mb-6">
+                    <label for="{{ form.reference_answer.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+                        Reference Answer (Optional)
+                    </label>
+                    <textarea name="{{ form.reference_answer.name }}" 
+                              id="{{ form.reference_answer.id_for_label }}"
+                              rows="5"
+                              class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-mono text-sm"
+                              placeholder="Provide a sample answer or grading rubric...">{{ form.reference_answer.value|default:'' }}</textarea>
+                    <p class="mt-2 text-sm text-slate-500 flex items-start">
+                        <svg class="w-4 h-4 mr-1 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                        This helps graders understand what to look for in student answers.
+                    </p>
+                    {% if form.reference_answer.errors %}
+                    <p class="mt-2 text-sm text-red-600">{{ form.reference_answer.errors.0 }}</p>
+                    {% endif %}
+                </div>
+
+                <!-- Max Length -->
+                <div class="max-w-md">
+                    <label for="{{ form.max_length.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+                        Maximum Length (characters) <span class="text-red-500">*</span>
+                    </label>
+                    <input type="number" name="{{ form.max_length.name }}" 
+                           id="{{ form.max_length.id_for_label }}"
+                           value="{{ form.max_length.value|default:'500' }}"
+                           min="10"
+                           max="5000"
+                           class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                    <p class="mt-2 text-sm text-slate-500">
+                        Students cannot exceed this limit when writing their answers.
+                    </p>
+                    {% if form.max_length.errors %}
+                    <p class="mt-2 text-sm text-red-600">{{ form.max_length.errors.0 }}</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Preview Section -->
+            <div class="p-6 bg-gradient-to-br from-slate-50 to-white">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Student Preview</h2>
+                <div class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+                    <div class="mb-4">
+                        <span class="text-xs font-medium text-slate-500">QUESTION</span>
+                        <div class="mt-1 text-slate-800" id="preview-question">
+                            {{ form.text.value|default:'Your question will appear here...' }}
+                        </div>
+                    </div>
+                    
+                    <!-- Student answer area preview -->
+                    <div class="mb-3">
+                        <label class="block text-sm font-medium text-slate-700 mb-2">Your Answer</label>
+                        <textarea rows="4" 
+                                  class="w-full px-4 py-3 border border-slate-200 rounded-xl bg-slate-50"
+                                  placeholder="Students will type their answer here..."
+                                  disabled></textarea>
+                    </div>
+                    
+                    <!-- Character counter preview -->
+                    <div class="flex justify-between items-center text-sm">
+                        <span class="text-slate-500">Character limit:</span>
+                        <span class="font-mono font-medium text-slate-700">
+                            0 / <span id="preview-max-length">{{ form.max_length.value|default:'500' }}</span>
+                        </span>
+                    </div>
+                    
+                    <!-- Reference answer preview (only visible to creators) -->
+                    {% if form.reference_answer.value %}
+                    <div class="mt-4 pt-4 border-t border-slate-100">
+                        <div class="flex items-center text-xs font-medium text-emerald-600 mb-2">
+                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            Reference Answer (Graders Only)
+                        </div>
+                        <div class="text-sm text-slate-600 bg-emerald-50 rounded-lg p-3">
+                            {{ form.reference_answer.value|linebreaks }}
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Form Actions -->
+            <div class="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
+                <a href="{% url 'exams:exam_set_detail' exam_set.id %}"
+                   class="px-6 py-3 bg-white border border-slate-200 rounded-xl text-slate-700 font-semibold hover:bg-slate-50 transition">
+                    Cancel
+                </a>
+                <button type="submit"
+                        class="px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold rounded-xl shadow-md hover:shadow-lg transform hover:scale-105 transition">
+                    {% if question %}Update Question{% else %}Create Question{% endif %}
+                </button>
+            </div>
+        </form>
+    </div>
 </div>
+
+<!-- Live Preview Script -->
+<script>
+    (function() {
+        const questionInput = document.getElementById('{{ form.text.id_for_label }}');
+        const maxLengthInput = document.getElementById('{{ form.max_length.id_for_label }}');
+        const previewQuestion = document.getElementById('preview-question');
+        const previewMaxLength = document.getElementById('preview-max-length');
+        
+        function updatePreview() {
+            // Update question preview
+            if (questionInput.value.trim()) {
+                previewQuestion.textContent = questionInput.value;
+            } else {
+                previewQuestion.textContent = 'Your question will appear here...';
+            }
+            
+            // Update max length preview
+            previewMaxLength.textContent = maxLengthInput.value || '500';
+        }
+        
+        questionInput.addEventListener('input', updatePreview);
+        maxLengthInput.addEventListener('input', updatePreview);
+    })();
+</script>
 {% endblock %}

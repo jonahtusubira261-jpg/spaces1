@@ -1,101 +1,101 @@
 {% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Content Review | Spaces{% endblock %}
 
 {% block content %}
-<div class="container">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2><i class="bi bi-clipboard-check"></i> Content Review</h2>
-        <a href="{% url 'admin_dashboard' %}" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left"></i> Back to Dashboard
-        </a>
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <!-- Header -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-slate-800">Content Review Dashboard</h1>
+        <p class="text-slate-600 mt-1">Approve or reject pending content submissions</p>
     </div>
 
-    <div class="card mb-4">
-        <div class="card-header bg-warning text-dark">
-            <h4 class="mb-0">Pending Approval</h4>
+    <!-- Stats Overview -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 text-center">
+            <div class="text-2xl font-bold text-amber-600">{{ pending.systems.count }}</div>
+            <div class="text-xs text-slate-500">Systems</div>
         </div>
-        <div class="card-body">
-            <ul class="nav nav-tabs" id="contentTabs" role="tablist">
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link active" id="systems-tab" data-bs-toggle="tab" 
-                            data-bs-target="#systems" type="button" role="tab">
-                        Systems ({{ pending.systems.count }})
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="levels-tab" data-bs-toggle="tab" 
-                            data-bs-target="#levels" type="button" role="tab">
-                        Levels ({{ pending.levels.count }})
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="subjects-tab" data-bs-toggle="tab" 
-                            data-bs-target="#subjects" type="button" role="tab">
-                        Subjects ({{ pending.subjects.count }})
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="topics-tab" data-bs-toggle="tab" 
-                            data-bs-target="#topics" type="button" role="tab">
-                        Topics ({{ pending.topics.count }})
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="domains-tab" data-bs-toggle="tab" 
-                            data-bs-target="#domains" type="button" role="tab">
-                        Skill Domains ({{ pending.domains.count }})
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="institutions-tab" data-bs-toggle="tab" 
-                            data-bs-target="#institutions" type="button" role="tab">
-                        Institutions ({{ pending.institutions.count }})
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="trends-tab" data-bs-toggle="tab" 
-                            data-bs-target="#trends" type="button" role="tab">
-                        Trends ({{ pending.trends.count }})
-                    </button>
-                </li>
-            </ul>
-            
-            <div class="tab-content mt-3" id="contentTabsContent">
-                <!-- Systems Tab -->
-                <div class="tab-pane fade show active" id="systems" role="tabpanel">
-                    {% include 'trend/review_section.html' with items=pending.systems model='system' %}
-                </div>
-                
-                <!-- Levels Tab -->
-                <div class="tab-pane fade" id="levels" role="tabpanel">
-                    {% include 'trend/review_section.html' with items=pending.levels model='level' %}
-                </div>
-                
-                <!-- Subjects Tab -->
-                <div class="tab-pane fade" id="subjects" role="tabpanel">
-                    {% include 'trend/review_section.html' with items=pending.subjects model='subject' %}
-                </div>
-                
-                <!-- Topics Tab -->
-                <div class="tab-pane fade" id="topics" role="tabpanel">
-                    {% include 'trend/review_section.html' with items=pending.topics model='topic' %}
-                </div>
-                
-                <!-- Skill Domains Tab -->
-                <div class="tab-pane fade" id="domains" role="tabpanel">
-                    {% include 'trend/review_section.html' with items=pending.domains model='domain' %}
-                </div>
-                
-                <!-- Institutions Tab -->
-                <div class="tab-pane fade" id="institutions" role="tabpanel">
-                    {% include 'trend/review_section.html' with items=pending.institutions model='institution' %}
-                </div>
-                
-                <!-- Trends Tab -->
-                <div class="tab-pane fade" id="trends" role="tabpanel">
-                    {% include 'trend/review_section.html' with items=pending.trends model='trend' %}
-                </div>
-            </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 text-center">
+            <div class="text-2xl font-bold text-amber-600">{{ pending.levels.count }}</div>
+            <div class="text-xs text-slate-500">Levels</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 text-center">
+            <div class="text-2xl font-bold text-amber-600">{{ pending.subjects.count }}</div>
+            <div class="text-xs text-slate-500">Subjects</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 text-center">
+            <div class="text-2xl font-bold text-amber-600">{{ pending.topics.count }}</div>
+            <div class="text-xs text-slate-500">Topics</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 text-center">
+            <div class="text-2xl font-bold text-amber-600">{{ pending.domains.count }}</div>
+            <div class="text-xs text-slate-500">Skill Domains</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 text-center">
+            <div class="text-2xl font-bold text-amber-600">{{ pending.institutions.count }}</div>
+            <div class="text-xs text-slate-500">Institutions</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 text-center">
+            <div class="text-2xl font-bold text-amber-600">{{ pending.trends.count }}</div>
+            <div class="text-xs text-slate-500">Trends</div>
         </div>
     </div>
+
+    <!-- Tabs Navigation -->
+    <div class="mb-6 border-b border-slate-200">
+        <nav class="flex flex-wrap gap-4">
+            <button class="tab-button active px-4 py-2 text-sm font-medium text-blue-600 border-b-2 border-blue-600" data-tab="systems">Systems</button>
+            <button class="tab-button px-4 py-2 text-sm font-medium text-slate-500 hover:text-slate-700" data-tab="levels">Levels</button>
+            <button class="tab-button px-4 py-2 text-sm font-medium text-slate-500 hover:text-slate-700" data-tab="subjects">Subjects</button>
+            <button class="tab-button px-4 py-2 text-sm font-medium text-slate-500 hover:text-slate-700" data-tab="topics">Topics</button>
+            <button class="tab-button px-4 py-2 text-sm font-medium text-slate-500 hover:text-slate-700" data-tab="domains">Skill Domains</button>
+            <button class="tab-button px-4 py-2 text-sm font-medium text-slate-500 hover:text-slate-700" data-tab="institutions">Institutions</button>
+            <button class="tab-button px-4 py-2 text-sm font-medium text-slate-500 hover:text-slate-700" data-tab="trends">Trends</button>
+        </nav>
+    </div>
+
+    <!-- Tab Content -->
+    <div class="tab-content" id="systems-tab">
+        {% include 'trend/review_section.html' with items=pending.systems model='system' %}
+    </div>
+    <div class="tab-content hidden" id="levels-tab">
+        {% include 'trend/review_section.html' with items=pending.levels model='level' %}
+    </div>
+    <div class="tab-content hidden" id="subjects-tab">
+        {% include 'trend/review_section.html' with items=pending.subjects model='subject' %}
+    </div>
+    <div class="tab-content hidden" id="topics-tab">
+        {% include 'trend/review_section.html' with items=pending.topics model='topic' %}
+    </div>
+    <div class="tab-content hidden" id="domains-tab">
+        {% include 'trend/review_section.html' with items=pending.domains model='domain' %}
+    </div>
+    <div class="tab-content hidden" id="institutions-tab">
+        {% include 'trend/review_section.html' with items=pending.institutions model='institution' %}
+    </div>
+    <div class="tab-content hidden" id="trends-tab">
+        {% include 'trend/review_section.html' with items=pending.trends model='trend' %}
+    </div>
 </div>
+
+<script>
+    document.querySelectorAll('.tab-button').forEach(button => {
+        button.addEventListener('click', () => {
+            document.querySelectorAll('.tab-button').forEach(btn => {
+                btn.classList.remove('active', 'text-blue-600', 'border-blue-600');
+                btn.classList.add('text-slate-500');
+            });
+            button.classList.add('active', 'text-blue-600', 'border-blue-600');
+            button.classList.remove('text-slate-500');
+
+            const tabId = button.dataset.tab;
+            document.querySelectorAll('.tab-content').forEach(content => {
+                content.classList.add('hidden');
+            });
+            document.getElementById(tabId + '-tab').classList.remove('hidden');
+        });
+    });
+</script>
 {% endblock %}

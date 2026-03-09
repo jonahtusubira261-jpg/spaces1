@@ -1,29 +1,43 @@
 {% extends 'base.html' %}
-{% load crispy_forms_tags %}
+{% load static crispy_forms_tags %}
+
+{% block title %}
+{% if object %}Edit Subject{% else %}Create Subject{% endif %} | Spaces
+{% endblock %}
 
 {% block content %}
-<div class="container">
-    <div class="card">
-        <div class="card-header bg-primary text-white">
-            <h2 class="mb-0">
-                {% if object %}Update Subject{% else %}Create New Subject{% endif %}
-            </h2>
-        </div>
-        <div class="card-body">
-            <form method="post">
-                {% csrf_token %}
-                {{ form|crispy }}
-                <div class="d-flex justify-content-between mt-4">
-                    <a href="{% url 'dashboard' %}" class="btn btn-secondary">
-                        <i class="bi bi-arrow-left"></i> Cancel
-                    </a>
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-check-circle"></i> 
-                        {% if object %}Update Subject{% else %}Create Subject{% endif %}
-                    </button>
-                </div>
-            </form>
-        </div>
+<div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <!-- Header -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-slate-800">
+            {% if object %}Edit Subject{% else %}Create New Subject{% endif %}
+        </h1>
+        <p class="text-slate-600 mt-1">
+            {% if object %}
+                Update this subject.
+            {% else %}
+                Add a subject (e.g., "Mathematics", "Physics") to a curriculum level.
+            {% endif %}
+        </p>
+    </div>
+
+    <!-- Form Card -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+        <form method="post" class="space-y-6">
+            {% csrf_token %}
+            {{ form|crispy }}
+
+            <div class="flex justify-end gap-3 pt-4">
+                <a href="{% url 'dashboard' %}" 
+                   class="px-6 py-3 bg-white border border-slate-200 rounded-xl text-slate-700 font-semibold hover:bg-slate-50 transition">
+                    Cancel
+                </a>
+                <button type="submit" 
+                        class="px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold rounded-xl shadow-md hover:shadow-lg transform hover:scale-105 transition">
+                    {% if object %}Update Subject{% else %}Create Subject{% endif %}
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 {% endblock %}

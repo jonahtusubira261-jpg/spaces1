@@ -1,82 +1,220 @@
+<!-- templates/trend/dashboard.html -->
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Dashboard | Spaces{% endblock %}
 
 {% block content %}
-<header class="mb-10">
-    <div class="flex items-center gap-2 mb-3">
-        <span class="h-1.5 w-10 bg-[#d4af37] rounded-full"></span>
-        <span class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Personal Workspace</span>
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <!-- Welcome Header -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-slate-800">
+            Welcome back, <span class="text-blue-600">{{ user.username|title }}</span>!
+        </h1>
+        <p class="text-slate-600 mt-2">Here's what's happening in your learning space</p>
     </div>
-    <h1 class="text-4xl md:text-5xl font-extrabold text-slate-900 tracking-tight">
-        Hello, <span class="text-blue-600">{{ user.username|title }}</span>.
-    </h1>
-    <p class="text-slate-500 mt-2 font-medium">Your academic progress at a glance.</p>
-</header>
 
-<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-    
-    <div class="md:col-span-2 space-y-6">
-        <section class="glass-card rounded-[2rem] p-8">
-            <div class="flex items-center justify-between mb-8">
-                <h3 class="text-xl font-bold text-slate-900">Recent Exams</h3>
-                <a href="{% url 'exams:exam_set_list' %}" class="text-sm font-bold text-blue-600">View All</a>
+    <!-- Quick Stats Row -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+            <div class="text-3xl font-bold text-blue-600">{{ total_exams|default:"0" }}</div>
+            <div class="text-sm text-slate-600 mt-1">Exams Taken</div>
+        </div>
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+            <div class="text-3xl font-bold text-green-600">{{ study_resources_count|default:"0" }}</div>
+            <div class="text-sm text-slate-600 mt-1">Study Resources</div>
+        </div>
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+            <div class="text-3xl font-bold text-purple-600">{{ trends_count|default:"0" }}</div>
+            <div class="text-sm text-slate-600 mt-1">Active Trends</div>
+        </div>
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+            <div class="text-3xl font-bold text-amber-600">{{ user.credits|default:"0" }}</div>
+            <div class="text-sm text-slate-600 mt-1">Credits</div>
+        </div>
+    </div>
+
+    <!-- Main Action Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+        <!-- Exams Section -->
+        <div class="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-bold text-slate-800">📝 Exams</h2>
+                <span class="text-xs bg-blue-200 text-blue-800 px-2 py-1 rounded-full">{{ exam_sets_count|default:"0" }} available</span>
             </div>
-            
-            <div class="space-y-4">
-                {% if recent_attempts %}
-                    {% for attempt in recent_attempts %}
-                    <div class="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100 group hover:border-blue-200 transition">
-                        <div class="flex items-center gap-4">
-                            <div class="w-12 h-12 bg-white rounded-xl shadow-sm flex items-center justify-center text-blue-600 border border-slate-100">
-                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" stroke-width="2"/></svg>
-                            </div>
-                            <div>
-                                <h4 class="font-bold text-slate-800">{{ attempt.exam_set.title }}</h4>
-                                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ attempt.get_status_display }}</p>
-                            </div>
-                        </div>
-                        <a href="{% url 'exams:exam_result' attempt.id %}" class="px-5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white transition">Review</a>
-                    </div>
-                    {% endfor %}
-                {% else %}
-                    <div class="text-center py-12 border-2 border-dashed border-slate-100 rounded-3xl">
-                        <p class="text-slate-400 text-sm font-medium">No recent attempts. Ready to start?</p>
-                        <a href="{% url 'exams:exam_set_list' %}" class="mt-4 inline-block px-6 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold shadow-lg shadow-blue-200">Browse Exams</a>
-                    </div>
+            <p class="text-sm text-slate-600 mb-4">Take exams, test your knowledge, and earn rewards</p>
+            <div class="space-y-2">
+                <a href="{% url 'exams:exam_set_list' %}" 
+                   class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-blue-700 hover:bg-blue-700 hover:text-white transition text-center">
+                    Browse Available Exams
+                </a>
+                {% if user.profile.role == 'setter' or user.is_staff %}
+                <a href="{% url 'exams:exam_set_create' %}" 
+                   class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-emerald-700 hover:bg-emerald-700 hover:text-white transition text-center">
+                    + Create New Exam Set
+                </a>
+                <a href="{% url 'exams:grading_dashboard' %}" 
+                   class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+                    Grade Pending Answers
+                </a>
                 {% endif %}
             </div>
-        </section>
-    </div>
+        </div>
 
-    <div class="space-y-6">
-        
-        {% if user.profile.role == 'setter' or user.is_staff %}
-        <section class="glass-card rounded-[2rem] p-6 bg-slate-900 text-white border-none">
-            <h3 class="text-lg font-bold mb-6 text-[#d4af37]">Creator Studio</h3>
-            <div class="space-y-3">
-                <a href="{% url 'exams:exam_set_create' %}" class="flex items-center justify-between p-4 bg-white/10 rounded-2xl hover:bg-[#d4af37] hover:text-slate-900 transition group">
-                    <span class="text-sm font-bold">New Exam</span>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-width="2"/></svg>
+        <!-- Study Resources Section -->
+        <div class="bg-gradient-to-br from-emerald-50 to-teal-50 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-bold text-slate-800">📚 Study Resources</h2>
+                <span class="text-xs bg-emerald-200 text-emerald-800 px-2 py-1 rounded-full">{{ study_resources_count|default:"0" }} resources</span>
+            </div>
+            <p class="text-sm text-slate-600 mb-4">Access notes, videos, and learning materials</p>
+            <div class="space-y-2">
+                <a href="{% url 'study:resource_list' %}" 
+                   class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-emerald-700 hover:bg-emerald-700 hover:text-white transition text-center">
+                    Browse Resources
                 </a>
-                <a href="{% url 'exams:grading_dashboard' %}" class="flex items-center justify-between p-4 bg-white/10 rounded-2xl hover:bg-white/20 transition">
-                    <span class="text-sm font-bold">Grading</span>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2" stroke-width="2"/></svg>
+                <a href="{% url 'study:resource_create' %}" 
+                   class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-emerald-700 hover:bg-emerald-700 hover:text-white transition text-center">
+                    + Share Resource
                 </a>
             </div>
-        </section>
+        </div>
+
+        <!-- Trends Section -->
+        <div class="bg-gradient-to-br from-purple-50 to-pink-50 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-bold text-slate-800">📊 Trends</h2>
+                <span class="text-xs bg-purple-200 text-purple-800 px-2 py-1 rounded-full">{{ trends_count|default:"0" }} active</span>
+            </div>
+            <p class="text-sm text-slate-600 mb-4">Discover what's happening in your learning community</p>
+            <div class="space-y-2">
+                <a href="{% url 'trend_list' %}" 
+                   class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-purple-700 hover:bg-purple-700 hover:text-white transition text-center">
+                    View All Trends
+                </a>
+                <a href="{% url 'create_trend' %}" 
+                   class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-purple-700 hover:bg-purple-700 hover:text-white transition text-center">
+                    + Create Trend
+                </a>
+            </div>
+        </div>
+
+        <!-- Educational Systems Section (for admins/educators) -->
+        {% if user.profile.role == 'setter' or user.is_staff %}
+        <div class="bg-gradient-to-br from-amber-50 to-orange-50 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-bold text-slate-800">🎓 Educational Systems</h2>
+            </div>
+            <p class="text-sm text-slate-600 mb-4">Create and manage educational content structure</p>
+            <div class="space-y-2">
+                <a href="{% url 'system_create' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+                    + Add Education System
+                </a>
+                <a href="{% url 'create_level' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+                    + Add Education Level
+                </a>
+                <a href="{% url 'subject_create' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+                    + Add Subject
+                </a>
+                <a href="{% url 'create_topic' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+                    + Add Topic
+                </a>
+                <a href="{% url 'create_domain' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+                    + Add Skill Domain
+                </a>
+            </div>
+        </div>
+
+        <!-- Institution Management -->
+        <div class="bg-gradient-to-br from-rose-50 to-red-50 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-bold text-slate-800">🏛️ Institutions</h2>
+            </div>
+            <p class="text-sm text-slate-600 mb-4">Manage educational institutions</p>
+            <div class="space-y-2">
+                <a href="{% url 'create_institution' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-rose-700 hover:bg-rose-700 hover:text-white transition text-center">
+                    + Register Institution
+                </a>
+                <a href="{% url 'institution_switch' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-rose-700 hover:bg-rose-700 hover:text-white transition text-center">
+                    Switch Institution View
+                </a>
+            </div>
+        </div>
         {% endif %}
 
-        <section class="glass-card rounded-[2rem] p-7 bg-gradient-to-br from-blue-600 to-blue-800 text-white shadow-xl shadow-blue-200">
-            <div class="flex items-center gap-3 mb-4">
-                <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center">
-                    <svg class="w-4 h-4 text-[#d4af37]" fill="currentColor" viewBox="0 0 20 20"><path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z"></path></svg>
-                </div>
-                <h3 class="text-lg font-bold">Study Trends</h3>
+        <!-- Profile & Settings -->
+        <div class="bg-gradient-to-br from-slate-50 to-gray-50 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-bold text-slate-800">⚙️ Profile</h2>
             </div>
-            <p class="text-blue-100 text-sm mb-6">Review your performance trends to optimize your study schedule.</p>
-            <a href="{% url 'trend_list' %}" class="block w-full py-3 bg-white text-blue-700 text-center rounded-2xl font-bold text-xs">View Insights</a>
-        </section>
+            <p class="text-sm text-slate-600 mb-4">Manage your account and preferences</p>
+            <div class="space-y-2">
+                <a href="{% url 'edit_profile' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-700 hover:text-white transition text-center">
+                    Edit Profile
+                </a>
+                {% if user.is_staff %}
+                <a href="{% url 'admin_dashboard' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-700 hover:text-white transition text-center">
+                    Admin Dashboard
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Activity Section -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Recent Exam Attempts -->
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+            <h3 class="text-lg font-bold text-slate-800 mb-4">Recent Exam Attempts</h3>
+            {% if recent_attempts %}
+                <div class="space-y-3">
+                {% for attempt in recent_attempts %}
+                    <div class="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
+                        <div>
+                            <h4 class="font-semibold text-slate-800">{{ attempt.exam_set.title }}</h4>
+                            <p class="text-xs text-slate-500">
+                                {{ attempt.end_time|date:"M d, Y H:i" }} • 
+                                <span class="{% if attempt.status == 'GRADED' %}text-green-600{% else %}text-amber-600{% endif %}">
+                                    {{ attempt.get_status_display }}
+                                </span>
+                            </p>
+                        </div>
+                        <a href="{% url 'exams:exam_result' attempt.id %}" 
+                           class="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white transition">
+                            View Results
+                        </a>
+                    </div>
+                {% endfor %}
+                </div>
+            {% else %}
+                <p class="text-slate-500 text-sm">No exam attempts yet. <a href="{% url 'exams:exam_set_list' %}" class="text-blue-600 hover:underline">Take your first exam!</a></p>
+            {% endif %}
+        </div>
+
+        <!-- Recent Study Resources -->
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+            <h3 class="text-lg font-bold text-slate-800 mb-4">Recent Study Resources</h3>
+            {% if recent_resources %}
+                <div class="space-y-3">
+                {% for resource in recent_resources %}
+                    <div class="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
+                        <div>
+                            <h4 class="font-semibold text-slate-800">{{ resource.title }}</h4>
+                            <p class="text-xs text-slate-500">
+                                {{ resource.resource_type|title }} • {{ resource.created_at|date:"M d, Y" }}
+                            </p>
+                        </div>
+                        <a href="{% url 'study:resource_detail' resource.id %}" 
+                           class="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white transition">
+                            View
+                        </a>
+                    </div>
+                {% endfor %}
+                </div>
+            {% else %}
+                <p class="text-slate-500 text-sm">No study resources yet. <a href="{% url 'study:resource_create' %}" class="text-blue-600 hover:underline">Create your first resource!</a></p>
+            {% endif %}
+        </div>
     </div>
 </div>
 {% endblock %}

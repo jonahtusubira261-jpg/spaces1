@@ -1,54 +1,48 @@
 {% extends 'base.html' %}
-{% load crispy_forms_tags %}
+{% load static crispy_forms_tags %}
+
+{% block title %}
+{% if object %}Edit Educational System{% else %}Create Educational System{% endif %} | Spaces
+{% endblock %}
 
 {% block content %}
-<div class="container">
-    <div class="card">
-        <div class="card-header bg-primary text-white">
-            <h2 class="mb-0">
-                {% if object %}Update Educational System{% else %}Create New Educational System{% endif %}
-            </h2>
-        </div>
-        <div class="card-body">
-            <form method="post">
-                {% csrf_token %}
-                {{ form|crispy }}
-                <div class="d-flex justify-content-between mt-4">
-                    <a href="{% url 'dashboard' %}" class="btn btn-secondary">
-                        <i class="bi bi-arrow-left"></i> Cancel
-                    </a>
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-check-circle"></i> 
-                        {% if object %}Update System{% else %}Create System{% endif %}
-                    </button>
-                </div>
-            </form>
-        </div>
+<div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <!-- Header -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-slate-800">
+            {% if object %}Edit Educational System{% else %}Create New Educational System{% endif %}
+        </h1>
+        <p class="text-slate-600 mt-1">
+            {% if object %}
+                Update the details of your educational system.
+            {% else %}
+                Define a new educational system (e.g., "Uganda Secondary School Curriculum").
+            {% endif %}
+        </p>
     </div>
-    
-    <div class="card mt-4">
-        <div class="card-header bg-info text-white">
-            <h4 class="mb-0">Existing Systems</h4>
-        </div>
-        <div class="card-body">
-            <div class="list-group">
-                {% for system in educational_systems %}
-                <a href="#" class="list-group-item list-group-item-action">
-                    <div class="d-flex w-100 justify-content-between">
-                        <h5 class="mb-1">{{ system.name }}</h5>
-                        <small>{{ system.get_system_type_display }}</small>
-                    </div>
-                    <p class="mb-1">{{ system.description|truncatechars:100 }}</p>
-                    <small>Created by: {{ system.created_by.username }}</small>
+
+    <!-- Form Card -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+        <form method="post" class="space-y-6">
+            {% csrf_token %}
+            {{ form|crispy }}
+
+            <div class="flex justify-end gap-3 pt-4">
+                <a href="{% url 'dashboard' %}" 
+                   class="px-6 py-3 bg-white border border-slate-200 rounded-xl text-slate-700 font-semibold hover:bg-slate-50 transition">
+                    Cancel
                 </a>
-                {% empty %}
-                <div class="text-center py-3">
-                    <i class="bi bi-info-circle display-4 text-muted"></i>
-                    <p class="mt-3">No educational systems created yet</p>
-                </div>
-                {% endfor %}
+                <button type="submit" 
+                        class="px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold rounded-xl shadow-md hover:shadow-lg transform hover:scale-105 transition">
+                    {% if object %}Update System{% else %}Create System{% endif %}
+                </button>
             </div>
-        </div>
+        </form>
+    </div>
+
+    <!-- Help text -->
+    <div class="mt-6 text-sm text-slate-500 text-center">
+        <p>Your submission will be reviewed by an admin before being published.</p>
     </div>
 </div>
 {% endblock %}

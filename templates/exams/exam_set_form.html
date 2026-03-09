@@ -1,186 +1,117 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static crispy_forms_tags %}
 
 {% block title %}
-    {% if object %}Edit Exam Set{% else %}Create Exam Set{% endif %} - Uganda eLearning
+{% if object %}Edit Exam Set{% else %}Create Exam Set{% endif %} | Spaces
 {% endblock %}
 
 {% block content %}
-<div class="card">
-    <h2 class="card-title">
-        <ion-icon name="library-outline"></ion-icon>
-        {% if object %}Edit Exam Set{% else %}Create New Exam Set{% endif %}
-    </h2>
-    
-    <!-- Form error display -->
-    {% if form.errors %}
-    <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6">
-        <strong class="font-bold">Form Errors:</strong>
-        <ul class="list-disc pl-5 mt-2">
-            {% for field, errors in form.errors.items %}
-                {% for error in errors %}
-                    <li>{{ field|title }}: {{ error }}</li>
-                {% endfor %}
-            {% endfor %}
-        </ul>
+<div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <!-- Header -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-slate-800">
+            {% if object %}Edit Exam Set{% else %}Create New Exam Set{% endif %}
+        </h1>
+        <p class="text-slate-600 mt-1">
+            {% if object %}
+                Update the details of your exam set.
+            {% else %}
+                Define a new exam set – add questions after creation.
+            {% endif %}
+        </p>
     </div>
-    {% endif %}
-    
-    <form method="post" id="exam-set-form" enctype="multipart/form-data">
-        {% csrf_token %}
-        
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-            <div class="form-group">
-                <label for="{{ form.title.id_for_label }}">Title *</label>
-                {{ form.title }}
-                {% if form.title.errors %}
-                    <div class="text-red-500 text-sm mt-1">{{ form.title.errors.0 }}</div>
-                {% endif %}
-            </div>
-            
-            <div class="form-group">
-                <label for="{{ form.subject.id_for_label }}">Subject *</label>
-                {{ form.subject }}
-                {% if form.subject.errors %}
-                    <div class="text-red-500 text-sm mt-1">{{ form.subject.errors.0 }}</div>
-                {% endif %}
-            </div>
-            
-            <div class="form-group">
-                <label for="{{ form.description.id_for_label }}">Description *</label>
-                {{ form.description }}
-                {% if form.description.errors %}
-                    <div class="text-red-500 text-sm mt-1">{{ form.description.errors.0 }}</div>
-                {% endif %}
-            </div>
-            
-            <div class="form-group">
-                <label for="{{ form.topic.id_for_label }}">Topic (Optional)</label>
-                {{ form.topic }}
-                {% if form.topic.errors %}
-                    <div class="text-red-500 text-sm mt-1">{{ form.topic.errors.0 }}</div>
-                {% endif %}
-            </div>
-            
-            <div class="form-group">
-                <label for="{{ form.set_type.id_for_label }}">Exam Type *</label>
-                {{ form.set_type }}
-                {% if form.set_type.errors %}
-                    <div class="text-red-500 text-sm mt-1">{{ form.set_type.errors.0 }}</div>
-                {% endif %}
-            </div>
-            
-            <div class="form-group">
-                <label for="{{ form.credits_required.id_for_label }}">Credits Required</label>
-                {{ form.credits_required }}
-                {% if form.credits_required.errors %}
-                    <div class="text-red-500 text-sm mt-1">{{ form.credits_required.errors.0 }}</div>
-                {% endif %}
-                <p class="text-sm text-gray-500 mt-1">Only for Premium exams</p>
-            </div>
-            
-            <div class="form-group">
-                <label for="{{ form.duration_minutes.id_for_label }}">Duration (Minutes) *</label>
-                {{ form.duration_minutes }}
-                {% if form.duration_minutes.errors %}
-                    <div class="text-red-500 text-sm mt-1">{{ form.duration_minutes.errors.0 }}</div>
-                {% endif %}
-            </div>
-        </div>
-        
-        <div class="flex items-center mb-6">
-            {{ form.is_active }}
-            <label for="{{ form.is_active.id_for_label }}" class="ml-2">Active</label>
-            {% if form.is_active.errors %}
-                <div class="text-red-500 text-sm mt-1">{{ form.is_active.errors.0 }}</div>
-            {% endif %}
-        </div>
-        
-        <div class="flex items-center mb-6">
-            {{ form.reward_eligible }}
-            <label for="{{ form.reward_eligible.id_for_label }}" class="ml-2">Reward Eligible</label>
-            <p class="text-sm text-gray-500 ml-3">(Only for MCQ-only sets)</p>
-            {% if form.reward_eligible.errors %}
-                <div class="text-red-500 text-sm mt-1">{{ form.reward_eligible.errors.0 }}</div>
-            {% endif %}
-        </div>
-        
-        <div class="flex justify-between mt-8">
-            <a href="{% if object %}{% url 'exams:exam_set_detail' pk=object.pk %}{% else %}{% url 'exams:exam_set_list' %}{% endif %}" 
-               class="btn btn-outline">
-                Cancel
-            </a>
-            <button type="submit" class="btn btn-primary" id="submit-btn">
-                {% if object %}Update{% else %}Create{% endif %} Exam Set
-            </button>
-        </div>
-    </form>
-</div>
-{% endblock %}
 
-{% block extra_js %}
-<script>
-    document.addEventListener('DOMContentLoaded', function() {
-        const form = document.getElementById('exam-set-form');
-        const submitBtn = document.getElementById('submit-btn');
-        
-        // Enable/disable credits field based on exam type
-        const examTypeSelect = document.getElementById('{{ form.set_type.id_for_label }}');
-        const creditsField = document.getElementById('{{ form.credits_required.id_for_label }}');
-        
-        function updateCreditsField() {
-            if (examTypeSelect.value === 'PREMIUM') {
-                creditsField.disabled = false;
-                creditsField.parentElement.style.opacity = '1';
-            } else {
-                creditsField.disabled = true;
-                creditsField.parentElement.style.opacity = '0.7';
-            }
-        }
-        
-        examTypeSelect.addEventListener('change', updateCreditsField);
-        updateCreditsField(); // Initial update
-        
-        // Form submission handler
-        form.addEventListener('submit', function(e) {
-            // Disable submit button to prevent double submissions
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = 'Processing...';
-            
-            // Client-side validation
-            let isValid = true;
-            const requiredFields = [
-                '{{ form.title.id_for_label }}',
-                '{{ form.subject.id_for_label }}',
-                '{{ form.description.id_for_label }}',
-                '{{ form.set_type.id_for_label }}',
-                '{{ form.duration_minutes.id_for_label }}'
-            ];
-            
-            requiredFields.forEach(fieldId => {
-                const field = document.getElementById(fieldId);
-                if (!field.value.trim()) {
-                    isValid = false;
-                    field.classList.add('border-red-500');
+    <!-- Form Card -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+        <form method="post" class="space-y-6">
+            {% csrf_token %}
+
+            <!-- Display non-field errors -->
+            {% if form.non_field_errors %}
+            <div class="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
+                {{ form.non_field_errors }}
+            </div>
+            {% endif %}
+
+            <!-- Title -->
+            <div>
+                <label for="{{ form.title.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-1">
+                    Title <span class="text-red-500">*</span>
+                </label>
+                {{ form.title|as_crispy_field }}
+            </div>
+
+            <!-- Description -->
+            <div>
+                <label for="{{ form.description.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-1">
+                    Description <span class="text-red-500">*</span>
+                </label>
+                {{ form.description|as_crispy_field }}
+            </div>
+
+            <!-- Subject & Topic -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    {{ form.subject|as_crispy_field }}
+                </div>
+                <div>
+                    {{ form.topic|as_crispy_field }}
+                </div>
+            </div>
+
+            <!-- Exam Type & Credits -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    {{ form.set_type|as_crispy_field }}
+                </div>
+                <div id="credits-field">
+                    {{ form.credits_required|as_crispy_field }}
+                </div>
+            </div>
+
+            <!-- Duration & Active / Reward -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div>
+                    {{ form.duration_minutes|as_crispy_field }}
+                </div>
+                <div class="flex items-center">
+                    {{ form.is_active|as_crispy_field }}
+                </div>
+                <div class="flex items-center">
+                    {{ form.reward_eligible|as_crispy_field }}
+                </div>
+            </div>
+
+            <!-- Form Actions -->
+            <div class="flex justify-end gap-3 pt-4">
+                <a href="{% if object %}{% url 'exams:exam_set_detail' object.pk %}{% else %}{% url 'exams:exam_set_list' %}{% endif %}"
+                   class="px-6 py-3 bg-white border border-slate-200 rounded-xl text-slate-700 font-semibold hover:bg-slate-50 transition">
+                    Cancel
+                </a>
+                <button type="submit"
+                        class="px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold rounded-xl shadow-md hover:shadow-lg transform hover:scale-105 transition">
+                    {% if object %}Update Exam Set{% else %}Create Exam Set{% endif %}
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- JavaScript to handle conditional credits field -->
+    <script>
+        (function() {
+            const typeSelect = document.getElementById('id_set_type');
+            const creditsField = document.getElementById('credits-field');
+
+            function toggleCredits() {
+                if (typeSelect.value === 'PREMIUM') {
+                    creditsField.style.display = 'block';
                 } else {
-                    field.classList.remove('border-red-500');
+                    creditsField.style.display = 'none';
                 }
-            });
-            
-            if (!isValid) {
-                e.preventDefault();
-                alert('Please fill in all required fields');
-                submitBtn.disabled = false;
-                submitBtn.innerHTML = '{% if object %}Update{% else %}Create{% endif %} Exam Set';
             }
-        });
-        
-        // Add form debugging
-        console.log("Exam Set Form Loaded");
-        console.log("Form fields:", {
-            examType: examTypeSelect.value,
-            creditsField: creditsField.disabled
-        });
-    });
-</script>
+            typeSelect.addEventListener('change', toggleCredits);
+            toggleCredits();
+        })();
+    </script>
+</div>
 {% endblock %}

@@ -14,97 +14,58 @@ logger = logging.getLogger(__name__)
 
 class Command(BaseCommand):
     help = 'Processes auto-submission of timed-out exam attempts'
-    
+
     def _log_to_file(self, message):
-        """Log messages to a dedicated file"""
-        with open("auto_submit_worker.log", "a") as f:
+        """Write to log file without emoji"""
+        with open("exam_monitor.log", "a", encoding="utf-8") as f:
             f.write(f"[{timezone.now()}] {message}\n")
-    
+
     def handle(self, *args, **options):
-        self._log_to_file("🚀 Starting enhanced auto-submit worker")
-        logger.info("🚀 Starting enhanced auto-submit worker")
-        logger.info("🔍 Press Ctrl+C to stop the worker")
+        self.stdout.write("Starting auto-submit worker")
+        self._log_to_file("Starting auto-submit worker")
         
         while True:
             try:
-                due_attempt_ids = redis_service.get_due_auto_submits()
+                # Check Redis for due auto-submissions
+                due_attempts = redis_service.get_due_auto_submits()
                 
-                if not due_attempt_ids:
-                    time.sleep(5)
-                    continue
-                
-                self._log_to_file(f"🔔 Found {len(due_attempt_ids)} due attempts")
-                logger.info(f"🔔 Found {len(due_attempt_ids)} due attempts")
-                
-                for attempt_id in due_attempt_ids:
+                for attempt_id in due_attempts:
                     try:
-                        self._log_to_file(f"Processing attempt {attempt_id}")
-                        
                         with transaction.atomic():
-                            attempt = ExamAttempt.objects.select_for_update().get(id=attempt_id)
-                            
-                            if attempt.status != 'IN_PROGRESS':
-                                self._log_to_file(f"⚠️ Attempt already submitted (status: {attempt.status})")
-                                redis_service.clear_auto_submit(attempt_id)
-                                continue
-                            
-                            # Log time details
-                            time_elapsed = timezone.now() - attempt.start_time
-                            exam_duration = attempt.exam_set.duration_minutes * 60
-                            
-                            self._log_to_file(f"⏱️ Time elapsed: {time_elapsed.total_seconds():.1f}s")
-                            self._log_to_file(f"⏱️ Exam duration: {exam_duration}s")
-                            
-                            # Submit via the same endpoint as manual submission
-                            self._log_to_file("🚀 Submitting via endpoint...")
-                            
-                            # Create a POST request to the submit endpoint
-                            session = requests.Session()
-                            response = session.post(
-                                f"http://{settings.ALLOWED_HOSTS[0]}:8000/exams/attempt/{attempt_id}/submit/",
-                                data={'auto_submit': '1'},
-                                headers={
-                                    'X-Requested-With': 'XMLHttpRequest',
-                                    'Referer': f'http://{settings.ALLOWED_HOSTS[0]}:8000/exams/attempt/{attempt_id}/'
-                                }
+                            attempt = ExamAttempt.objects.select_for_update().get(
+                                id=attempt_id,
+                                status='IN_PROGRESS'
                             )
                             
-                            if response.status_code == 302:
-                                self._log_to_file("✅ Submission successful!")
-                                # Update attempt status in our record
-                                attempt.refresh_from_db()
-                                if attempt.status == ATTEMPT_STATUS_AUTO_SUBMITTED:
-                                    self._log_to_file(f"🎉 Status updated to AUTO_SUBMITTED")
-                                else:
-                                    self._log_to_file(f"⚠️ Unexpected status after submit: {attempt.status}")
-                            else:
-                                self._log_to_file(f"❌ Submission failed: HTTP {response.status_code}")
+                            # Mark as auto-submitted
+                            attempt.mark_as_submitted(auto_submitted=True)
                             
-                            # Cleanup Redis
+                            # Clear from Redis
                             redis_service.clear_auto_submit(attempt_id)
                             redis_service.delete_attempt_state(attempt_id)
-                    
+                            
+                            self._log_to_file(f"Auto-submitted attempt {attempt_id}")
+                            self.stdout.write(f"Auto-submitted attempt {attempt_id}")
+                            
                     except ExamAttempt.DoesNotExist:
-                        self._log_to_file(f"❌ Attempt {attempt_id} does not exist")
+                        # Attempt already submitted, clean up Redis
                         redis_service.clear_auto_submit(attempt_id)
-                    
+                        continue
                     except Exception as e:
-                        self._log_to_file(f"🔥 ERROR: {str(e)}")
-                        self._log_to_file(traceback.format_exc())
-                        logger.error(f"Error processing attempt {attempt_id}: {str(e)}")
-                        logger.error(traceback.format_exc())
+                        self._log_to_file(f"Error processing attempt {attempt_id}: {str(e)}")
+                        logger.error(f"Error auto-submitting attempt {attempt_id}: {e}")
+                        traceback.print_exc()
                 
-                # Pause after processing batch
-                time.sleep(1)
-            
+                # Sleep for a short interval
+                time.sleep(5)
+                
             except KeyboardInterrupt:
-                self._log_to_file("🛑 Worker stopped by user")
-                logger.info("🛑 Stopping auto-submit worker...")
+                self._log_to_file("Worker stopped by user")
+                self.stdout.write("\nWorker stopped")
                 break
-            
+                
             except Exception as e:
-                self._log_to_file(f"🔥🔥 CRITICAL ERROR: {str(e)}")
-                self._log_to_file(traceback.format_exc())
-                logger.critical(f"Critical error in worker: {str(e)}")
-                logger.critical(traceback.format_exc())
-                time.sleep(10)
+                self._log_to_file(f"Worker error: {str(e)}")
+                logger.error(f"Auto-submit worker error: {e}")
+                traceback.print_exc()
+                time.sleep(10)  # Wait longer on error

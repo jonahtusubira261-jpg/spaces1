@@ -4,83 +4,96 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Spaces | {% block title %}Dashboard{% endblock %}</title>
+    <title>Spaces | {% block title %}Academic Platform{% endblock %}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
-        :root { --gold: #d4af37; --oxford-blue: #1e293b; --royal-blue: #2563eb; }
-        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f8fafc; }
+        :root { --gold: #d4af37; --royal-blue: #2563eb; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f8fafc; -webkit-tap-highlight-color: transparent; }
         
-        /* Smooth Nav Transitions */
         .nav-hidden { transform: translateY(-110%); }
         .bottom-nav-hidden { transform: translateY(150%); }
         
-        /* Theme Elements */
         .gold-gradient { background: linear-gradient(135deg, #d4af37 0%, #f1d592 100%); }
-        .glass-card { background: white; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-        .active-tab { color: var(--royal-blue) !important; font-weight: 800; }
+        .active-tab { color: var(--royal-blue) !important; }
+        
+        /* Smooth scale for mobile buttons */
+        .nav-item:active { transform: scale(0.9); transition: 0.1s; }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
-<body class="text-slate-800">
+<body class="text-slate-800 antialiased">
 
-    <nav id="top-nav" class="fixed top-0 w-full z-50 bg-white/80 backdrop-blur-md border-b border-slate-200 transition-transform duration-300">
-        <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+    <nav id="top-nav" class="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-md border-b border-slate-200 transition-transform duration-300">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
             <a href="{% url 'dashboard' %}" class="flex items-center gap-2">
-                <div class="w-9 h-9 gold-gradient rounded-lg flex items-center justify-center shadow-sm">
-                    <span class="text-white font-extrabold text-xl">S</span>
+                <div class="w-8 h-8 sm:w-10 sm:h-10 gold-gradient rounded-xl flex items-center justify-center shadow-sm">
+                    <span class="text-white font-extrabold text-lg sm:text-xl">S</span>
                 </div>
-                <span class="text-xl font-extrabold tracking-tighter text-slate-900 uppercase">Spaces</span>
+                <span class="text-lg sm:text-xl font-extrabold tracking-tighter text-slate-900 uppercase">Spaces</span>
             </a>
             
-            <div class="flex items-center gap-4">
-                <div class="text-right hidden sm:block border-r border-slate-200 pr-4">
-                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Credits</p>
-                    <p class="text-sm font-bold text-blue-600">1,250 <span class="text-[#d4af37]">Cr</span></p>
+            <div class="flex items-center gap-2 sm:gap-4">
+                {% if user.is_authenticated %}
+                <div class="text-right hidden xs:block border-r border-slate-200 pr-3 sm:pr-4">
+                    <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Balance</p>
+                    <p class="text-xs sm:text-sm font-black text-blue-600">1,250 <span class="text-[#d4af37]">Cr</span></p>
                 </div>
-                <div class="w-10 h-10 rounded-full border-2 border-[#d4af37] p-0.5">
-                    <img src="https://ui-avatars.com/api/?name={{ user.username }}&background=1e293b&color=fff" class="rounded-full" alt="User">
-                </div>
+                <form action="{% url 'logout' %}" method="post" class="hidden md:block">
+                    {% csrf_token %}
+                    <button type="submit" class="text-xs font-bold text-slate-400 hover:text-red-500 transition uppercase tracking-widest">Logout</button>
+                </form>
+                {% endif %}
             </div>
         </div>
     </nav>
 
-    <main class="pt-24 pb-32 px-4 md:px-6 max-w-6xl mx-auto min-h-screen">
+    <main class="pt-20 pb-28 px-4 sm:px-6 max-w-6xl mx-auto min-h-screen">
         {% block content %}{% endblock %}
     </main>
 
-    <nav id="bottom-nav" class="fixed bottom-6 left-1/2 -translate-x-1/2 w-[95%] max-w-md z-50 bg-white/90 backdrop-blur-lg border border-slate-200 rounded-full transition-transform duration-300 shadow-2xl">
-        <div class="flex justify-between items-center h-16 px-6">
+    <nav id="bottom-nav" class="fixed bottom-4 left-1/2 -translate-x-1/2 w-[92%] max-w-lg z-50 bg-white/95 backdrop-blur-xl border border-slate-200 rounded-[2rem] transition-transform duration-300 shadow-[0_20px_50px_rgba(0,0,0,0.1)]">
+        <div class="flex justify-around items-center h-16 px-2">
             
-            <a href="{% url 'dashboard' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'dashboard' %}active-tab{% else %}text-slate-400{% endif %}">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke-width="2"/></svg>
-                <span class="text-[8px] font-bold uppercase mt-1">Home</span>
+            <a href="{% url 'dashboard' %}" class="nav-item flex flex-col items-center flex-1 {% if request.resolver_match.url_name == 'dashboard' %}active-tab{% else %}text-slate-400{% endif %}">
+                <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+                <span class="text-[9px] font-bold uppercase mt-1 hidden xs:block">Home</span>
             </a>
 
-            <a href="{% url 'exams:exam_set_list' %}" class="flex flex-col items-center transition {% if 'exams' in request.path %}active-tab{% else %}text-slate-400{% endif %}">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2" stroke-width="2"/></svg>
-                <span class="text-[8px] font-bold uppercase mt-1">Exams</span>
+            <a href="{% url 'exams:exam_set_list' %}" class="nav-item flex flex-col items-center flex-1 {% if 'exams' in request.path %}active-tab{% else %}text-slate-400{% endif %}">
+                <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2"/></svg>
+                <span class="text-[9px] font-bold uppercase mt-1 hidden xs:block">Exams</span>
             </a>
 
-            {% if user.profile.role == 'setter' or user.is_staff %}
-            <div class="relative -top-5">
-                <a href="{% url 'exams:exam_set_create' %}" class="w-14 h-14 gold-gradient rounded-full flex items-center justify-center shadow-lg border-4 border-white text-white transform hover:scale-110 transition active:scale-95">
-                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-width="3" stroke-linecap="round"/></svg>
-                </a>
-            </div>
+            {% if user.is_authenticated %}
+                {% if user.profile.role == 'setter' or user.is_staff %}
+                <div class="relative -top-6 px-1">
+                    <a href="{% url 'exams:exam_set_create' %}" class="w-14 h-14 gold-gradient rounded-full flex items-center justify-center shadow-lg border-[6px] border-[#f8fafc] text-white transition hover:rotate-90">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path d="M12 4v16m8-8H4"/></svg>
+                    </a>
+                </div>
+                {% endif %}
             {% endif %}
 
-            <a href="{% url 'trend_list' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'trend_list' %}active-tab{% else %}text-slate-400{% endif %}">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" stroke-width="2"/></svg>
-                <span class="text-[8px] font-bold uppercase mt-1">Study</span>
+            <a href="{% url 'trend_list' %}" class="nav-item flex flex-col items-center flex-1 {% if 'trends' in request.path %}active-tab{% else %}text-slate-400{% endif %}">
+                <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+                <span class="text-[9px] font-bold uppercase mt-1 hidden xs:block">Study</span>
             </a>
 
-            <a href="{% url 'edit_profile' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'edit_profile' %}active-tab{% else %}text-slate-400{% endif %}">
-                <div class="w-6 h-6 rounded-full bg-slate-200 border border-slate-300 overflow-hidden">
-                    <img src="https://ui-avatars.com/api/?name={{ user.username }}" alt="">
-                </div>
-                <span class="text-[8px] font-bold uppercase mt-1">Me</span>
+            {% if user.is_authenticated %}
+            <form action="{% url 'logout' %}" method="post" class="flex-1 flex flex-col items-center">
+                {% csrf_token %}
+                <button type="submit" class="nav-item flex flex-col items-center text-slate-400 hover:text-red-500 transition">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                    <span class="text-[9px] font-bold uppercase mt-1 hidden xs:block">Logout</span>
+                </button>
+            </form>
+            {% else %}
+            <a href="{% url 'login' %}" class="nav-item flex flex-col items-center flex-1 text-slate-400">
+                <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                <span class="text-[9px] font-bold uppercase mt-1 hidden xs:block">Login</span>
             </a>
+            {% endif %}
         </div>
     </nav>
 
@@ -90,7 +103,7 @@
         const bottomNav = document.getElementById('bottom-nav');
 
         window.addEventListener('scroll', () => {
-            if (window.scrollY > lastScrollY && window.scrollY > 50) {
+            if (window.scrollY > lastScrollY && window.scrollY > 80) {
                 topNav.classList.add('nav-hidden');
                 bottomNav.classList.add('bottom-nav-hidden');
             } else {
@@ -98,7 +111,7 @@
                 bottomNav.classList.remove('bottom-nav-hidden');
             }
             lastScrollY = window.scrollY;
-        });
+        }, { passive: true });
     </script>
 </body>
 </html>

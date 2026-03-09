@@ -20,6 +20,11 @@ from django.core.mail import send_mail
 from django.conf import settings
 from .forms import InstitutionRegistrationForm
 
+# trends/views.py - Add these imports
+from exams.models import ExamAttempt, ExamSet
+from study.models import StudyResource
+from django.db.models import Q
+
 
 
 @staff_member_required
@@ -252,15 +257,32 @@ def edit_profile(request):
     
     return render(request, 'trend/edit_profile.html', {'form': form})
 
-# Update dashboard_view
+
+
 @login_required
 def dashboard_view(request):
-    profile = request.user.profile  # Safe because signals ensure it exists
-    trends = Trend.objects.filter(is_approved=True)
-    return render(request, 'trend/dashboard.html', {
-        'trends': trends,
-        'profile': profile
-    })
+    profile = request.user.profile
+    
+    # Get counts and recent items
+    context = {
+        'profile': profile,
+        'total_exams': ExamAttempt.objects.filter(user=request.user).count(),
+        'exam_sets_count': ExamSet.objects.filter(is_active=True).count(),
+        'study_resources_count': StudyResource.objects.filter(
+            Q(access_level='public') | 
+            Q(creator=request.user)
+        ).count(),
+        'trends_count': Trend.objects.filter(is_approved=True).count(),
+        'recent_attempts': ExamAttempt.objects.filter(
+            user=request.user
+        ).select_related('exam_set').order_by('-end_time')[:5],
+        'recent_resources': StudyResource.objects.filter(
+            Q(access_level='public') | 
+            Q(creator=request.user)
+        ).order_by('-created_at')[:5],
+    }
+    
+    return render(request, 'trend/dashboard.html', context)
 
 @login_required
 def create_educational_system(request):
