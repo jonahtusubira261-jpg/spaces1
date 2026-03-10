@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+
+{% block title %}My Exam Records | Spaces{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 py-8">
+    <h1 class="text-2xl font-bold mb-6">My Academic Records</h1>
+    
+    <!-- Pending Reviews Alert -->
+    {% if pending_count > 0 %}
+    <div class="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+        <div class="flex items-center">
+            <svg class="w-6 h-6 text-yellow-600 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            <div>
+                <p class="text-yellow-800 font-medium">You have {{ pending_count }} exam(s) awaiting review</p>
+                <p class="text-sm text-yellow-600">Your results will appear here once your teacher releases them.</p>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    
+    <!-- Pending Attempts -->
+    {% if pending_attempts %}
+    <div class="mb-8">
+        <h2 class="text-lg font-semibold mb-4">⏳ Pending Review</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {% for attempt in pending_attempts %}
+            <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-4">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <h3 class="font-bold text-slate-800">{{ attempt.exam_set.title }}</h3>
+                        <p class="text-sm text-slate-500">Submitted: {{ attempt.end_time|date:"M d, Y, g:i a" }}</p>
+                    </div>
+                    <span class="px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-xs font-medium">
+                        Pending Review
+                    </span>
+                </div>
+                <a href="{% url 'exams:student_pending_view' attempt.id %}" 
+                   class="mt-3 inline-block text-sm text-blue-600 hover:underline">
+                    Check Status →
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Permanent Records -->
+    <h2 class="text-lg font-semibold mb-4">📜 Permanent Records</h2>
+    
+    {% if records %}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {% for record in records %}
+        <div class="bg-white rounded-xl shadow-md overflow-hidden hover:shadow-lg transition">
+            <!-- Color-coded header based on score -->
+            <div class="h-2 {% if record.score_percentage >= 70 %}bg-green-500{% elif record.score_percentage >= 50 %}bg-yellow-500{% else %}bg-red-500{% endif %}"></div>
+            
+            <div class="p-6">
+                <div class="flex justify-between items-start mb-4">
+                    <h3 class="text-lg font-bold text-gray-800">{{ record.title }}</h3>
+                    <span class="text-2xl font-bold 
+                        {% if record.score_percentage >= 70 %}text-green-600
+                        {% elif record.score_percentage >= 50 %}text-yellow-600
+                        {% else %}text-red-600{% endif %}">
+                        {{ record.score_percentage|floatformat:0 }}%
+                    </span>
+                </div>
+                
+                <p class="text-sm text-gray-600 mb-4">{{ record.description|truncatechars:80 }}</p>
+                
+                <div class="flex items-center text-sm text-gray-500 mb-4">
+                    <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                    </svg>
+                    {{ record.taken_at|date:"M d, Y" }}
+                    
+                    <svg class="w-4 h-4 ml-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    {{ record.duration_minutes }} min
+                </div>
+                
+                <!-- Mini stats -->
+                <div class="grid grid-cols-3 gap-2 mb-4 text-center">
+                    <div class="bg-gray-50 rounded p-2">
+                        <div class="text-lg font-semibold">{{ record.total_questions }}</div>
+                        <div class="text-xs text-gray-500">Questions</div>
+                    </div>
+                    <div class="bg-gray-50 rounded p-2">
+                        <div class="text-lg font-semibold text-green-600">{{ record.earned_points }}</div>
+                        <div class="text-xs text-gray-500">Earned</div>
+                    </div>
+                    <div class="bg-gray-50 rounded p-2">
+                        <div class="text-lg font-semibold">{{ record.total_points }}</div>
+                        <div class="text-xs text-gray-500">Total</div>
+                    </div>
+                </div>
+                
+                <a href="{% url 'exams:student_record' record.id %}" 
+                   class="block w-full text-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">
+                    View Full Report
+                </a>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="bg-gray-50 rounded-lg p-12 text-center">
+        <svg class="mx-auto h-16 w-16 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+        <h3 class="mt-4 text-lg font-medium text-gray-900">No Exam Records Yet</h3>
+        <p class="mt-1 text-gray-500">Complete your first attempt of an exam to see your results here.</p>
+        <a href="{% url 'exams:exam_set_list' %}" class="mt-6 inline-block px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+            Browse Exams
+        </a>
+    </div>
+    {% endif %}
+    
+    <!-- Practice Attempts -->
+    {% if practice_attempts %}
+    <div class="mt-8">
+        <h2 class="text-lg font-semibold mb-4">🎯 Recent Practice Sessions</h2>
+        <div class="bg-gray-50 rounded-lg p-4">
+            <p class="text-sm text-gray-600 mb-3">Note: Practice attempts do not create permanent records.</p>
+            <div class="space-y-2">
+                {% for attempt in practice_attempts %}
+                <div class="flex justify-between items-center p-3 bg-white rounded-lg">
+                    <div>
+                        <span class="font-medium">{{ attempt.exam_set.title }}</span>
+                        <span class="text-sm text-gray-500 ml-2">{{ attempt.end_time|date:"M d, Y" }}</span>
+                    </div>
+                    <span class="text-sm px-2 py-1 bg-green-100 text-green-800 rounded">Practice</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

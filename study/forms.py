@@ -1,6 +1,8 @@
 from django import forms
-from .models import StudyResource
+from .models import *
 from trends.models import Subject, Topic, EducationLevel, SkillDomain
+from django.contrib.auth.decorators import login_required, user_passes_test
+
 
 class StudyResourceForm(forms.ModelForm):
     subjects = forms.ModelMultipleChoiceField(
@@ -80,3 +82,44 @@ class StudyResourceForm(forms.ModelForm):
             self.add_error('access_cost', 'Premium resources must have a cost greater than 0')
         
         return cleaned_data
+
+
+# study/forms.py
+
+class PassPaperForm(forms.ModelForm):
+    class Meta:
+        model = PassPaper
+        fields = [
+            'title', 'description', 'subject', 'education_level',
+            'year', 'term', 'paper_type', 'file', 'is_public', 'requires_credits'
+        ]
+        widgets = {
+            'description': forms.Textarea(attrs={'rows': 3}),
+            'year': forms.NumberInput(attrs={'min': 2000, 'max': 2100}),
+        }
+    
+    def __init__(self, *args, **kwargs):
+        self.user = kwargs.pop('user', None)
+        super().__init__(*args, **kwargs)
+    
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        instance.uploaded_by = self.user
+        if commit:
+            instance.save()
+        return instance
+
+
+@login_required
+@user_passes_test(lambda u: u.profile.role in ['setter', 'teacher', 'admin'])
+def upload_passpaper(request):
+    if request.method == 'POST':
+        form = PassPaperForm(request.POST, request.FILES, user=request.user)
+        if form.is_valid():
+            paper = form.save()
+            messages.success(request, f"Pass paper '{paper.title}' uploaded successfully!")
+            return redirect('study:passpaper_detail', pk=paper.id)
+    else:
+        form = PassPaperForm(user=request.user)
+    
+    return render(request, 'study/passpaper_form.html', {'form': form})

@@ -1,185 +1,181 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Grading Exam - Uganda eLearning{% endblock %}
-
-{% block extra_css %}
-<style>
-    .grading-container {
-        max-width: 800px;
-        margin: 0 auto;
-    }
-    
-    .grading-card {
-        background: white;
-        border-radius: 16px;
-        padding: 25px;
-        box-shadow: 0 6px 15px rgba(0,0,0,0.05);
-        margin-bottom: 25px;
-    }
-    
-    .grading-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 20px;
-        padding-bottom: 15px;
-        border-bottom: 1px solid #eee;
-    }
-    
-    .question-number {
-        font-size: 1.1rem;
-        font-weight: 600;
-        color: #8b0000;
-    }
-    
-    .question-text {
-        font-size: 1.2rem;
-        margin-bottom: 25px;
-        line-height: 1.6;
-    }
-    
-    .answer-section {
-        background: #f9f9f9;
-        border-left: 4px solid #8b0000;
-        padding: 15px;
-        margin-bottom: 25px;
-        border-radius: 0 8px 8px 0;
-    }
-    
-    .grading-options {
-        display: flex;
-        gap: 20px;
-        margin-bottom: 25px;
-    }
-    
-    .grading-option {
-        display: flex;
-        align-items: center;
-        padding: 10px 15px;
-        border: 1px solid #e0e0e0;
-        border-radius: 8px;
-        cursor: pointer;
-        transition: all 0.2s;
-    }
-    
-    .grading-option.selected {
-        border-color: #8b0000;
-        background: rgba(139, 0, 0, 0.03);
-    }
-    
-    .grading-option input {
-        margin-right: 10px;
-    }
-    
-    .navigation-buttons {
-        display: flex;
-        justify-content: space-between;
-        margin-top: 20px;
-    }
-    
-    .progress-bar {
-        height: 8px;
-        background: #e0e0e0;
-        border-radius: 4px;
-        overflow: hidden;
-        margin-bottom: 25px;
-    }
-    
-    .progress-fill {
-        height: 100%;
-        background: #8b0000;
-        width: {{ progress_percent }}%;
-    }
-</style>
-{% endblock %}
+{% block title %}Grading Text Answers | Spaces{% endblock %}
 
 {% block content %}
-<div class="grading-container">
-    <div class="progress-bar">
-        <div class="progress-fill"></div>
+<div class="max-w-4xl mx-auto px-4 py-8">
+    <!-- Header -->
+    <div class="mb-6">
+        <div class="flex items-center justify-between">
+            <h1 class="text-2xl font-bold">Grade Text Answers</h1>
+            <span class="text-sm text-slate-500">
+                Question {{ current_index|add:1 }} of {{ total_questions }}
+            </span>
+        </div>
+        <div class="flex items-center mt-2">
+            <span class="text-sm text-slate-600">Student:</span>
+            <span class="ml-2 font-medium text-slate-800">{{ attempt.user.get_full_name|default:attempt.user.username }}</span>
+            <span class="mx-2 text-slate-300">•</span>
+            <span class="text-sm text-slate-600">Exam:</span>
+            <a href="{% url 'exams:exam_set_detail' attempt.exam_set.id %}" class="ml-2 text-blue-600 hover:underline text-sm">
+                {{ attempt.exam_set.title }}
+            </a>
+        </div>
     </div>
-    
-    <div class="grading-card">
-        <div class="grading-header">
-            <div class="question-number">Question {{ current_index|add:1 }} of {{ total_questions }}</div>
-            <div class="participant-info">
-                Participant: {{ attempt.user.username }}
-            </div>
-        </div>
-        
-        <div class="question-text">
-            {{ current_answer.question.text|linebreaks }}
-        </div>
-        
-        <div class="answer-section">
-            <h3 class="font-bold text-gray-700 mb-2">Participant's Answer:</h3>
-            <p>{{ current_answer.text_answer|linebreaks }}</p>
-        </div>
-        
-        <form method="post" id="grading-form">
-            {% csrf_token %}
-            <input type="hidden" name="answer_id" value="{{ current_answer.id }}">
-            
-            <div class="grading-options">
-                <label class="grading-option {% if form.is_correct.value %}selected{% endif %}">
-                    <input type="radio" name="is_correct" value="true" 
-                           {% if form.is_correct.value %}checked{% endif %}>
-                    <div>
-                        <ion-icon name="checkmark-circle-outline" class="text-green-600 text-xl"></ion-icon>
-                        <span class="ml-2">Correct</span>
-                    </div>
-                </label>
-                
-                <label class="grading-option {% if not form.is_correct.value %}selected{% endif %}">
-                    <input type="radio" name="is_correct" value="false" 
-                           {% if not form.is_correct.value %}checked{% endif %}>
-                    <div>
-                        <ion-icon name="close-circle-outline" class="text-red-600 text-xl"></ion-icon>
-                        <span class="ml-2">Incorrect</span>
-                    </div>
-                </label>
-            </div>
-            
-            <div class="form-group">
-                <label for="id_feedback">Feedback (Optional):</label>
-                {{ form.feedback }}
-            </div>
-            
-            <div class="navigation-buttons">
-                {% if current_index > 0 %}
-                <button type="submit" name="prev" class="btn btn-outline">
-                    <ion-icon name="arrow-back-outline"></ion-icon> Previous
-                </button>
-                {% else %}
-                <div></div> <!-- Empty spacer -->
-                {% endif %}
-                
-                {% if current_index < total_questions|add:"-1" %}
-                <button type="submit" name="next" class="btn btn-primary">
-                    Next <ion-icon name="arrow-forward-outline"></ion-icon>
-                </button>
-                {% else %}
-                <button type="submit" name="submit" class="btn btn-primary">
-                    Submit Grading <ion-icon name="checkmark-outline"></ion-icon>
-                </button>
-                {% endif %}
-            </div>
-        </form>
-    </div>
-</div>
-{% endblock %}
 
-{% block extra_js %}
-<script>
-    // Grading option selection styling
-    document.querySelectorAll('.grading-option input').forEach(radio => {
-        radio.addEventListener('change', function() {
-            document.querySelectorAll('.grading-option').forEach(option => {
-                option.classList.remove('selected');
-            });
-            this.closest('.grading-option').classList.add('selected');
-        });
-    });
-</script>
+    {% if current_answer %}
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Student Answer Section -->
+        <div class="lg:col-span-2">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+                <div class="px-6 py-4 bg-gradient-to-r from-slate-800 to-slate-700 text-white">
+                    <h2 class="font-semibold">Student's Answer</h2>
+                </div>
+                <div class="p-6">
+                    <!-- Question -->
+                    <div class="mb-6 pb-6 border-b border-slate-100">
+                        <span class="text-xs font-medium text-blue-600 uppercase tracking-wider">Question</span>
+                        <div class="mt-2 text-lg font-medium text-slate-800">
+                            {{ current_answer.question.text|linebreaks }}
+                        </div>
+                        <div class="mt-2 flex items-center text-sm text-slate-500">
+                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            Worth {{ current_answer.question.points }} points
+                        </div>
+                    </div>
+                    
+                    <!-- Answer -->
+                    <div class="mb-6">
+                        <span class="text-xs font-medium text-emerald-600 uppercase tracking-wider">Answer</span>
+                        <div class="mt-2 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                            <p class="text-slate-800 whitespace-pre-wrap">{{ current_answer.text_answer }}</p>
+                        </div>
+                        <div class="mt-2 text-right text-sm text-slate-500">
+                            {{ current_answer.text_answer|length }} characters
+                        </div>
+                    </div>
+                    
+                    <!-- Reference Answer -->
+                    {% if current_answer.question.reference_answer %}
+                    <div class="mb-6 p-4 bg-blue-50 rounded-xl border border-blue-100">
+                        <div class="flex items-center text-xs font-medium text-blue-600 mb-2">
+                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            Reference Answer
+                        </div>
+                        <p class="text-sm text-slate-700">{{ current_answer.question.reference_answer|linebreaks }}</p>
+                    </div>
+                    {% endif %}
+                    
+                    <!-- Auto-grade Suggestion -->
+                    {% if auto_grade %}
+                    <div class="mt-4 p-3 bg-blue-50 border border-blue-200 rounded">
+                        <h4 class="text-sm font-medium text-blue-800">🤖 Auto-grade Suggestion:</h4>
+                        <p class="mt-1">
+                            <span class="inline-block px-2 py-1 text-xs rounded 
+                                {% if auto_grade.is_correct %}bg-green-100 text-green-800{% else %}bg-red-100 text-red-800{% endif %}">
+                                {{ auto_grade.is_correct|yesno:"Correct,Incorrect" }}
+                            </span>
+                        </p>
+                        <p class="mt-1 text-sm text-gray-600">{{ auto_grade.feedback }}</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Grading Section -->
+        <div class="lg:col-span-1">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden sticky top-4">
+                <div class="px-6 py-4 bg-gradient-to-r from-amber-600 to-amber-500 text-white">
+                    <h2 class="font-semibold">Grade This Answer</h2>
+                </div>
+                
+                <div class="p-6">
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="answer_id" value="{{ current_answer.id }}">
+                        
+                        <!-- Correct/Incorrect Toggle -->
+                        <div class="mb-6">
+                            <label class="block text-sm font-medium text-slate-700 mb-3">Is this answer correct?</label>
+                            <div class="grid grid-cols-2 gap-3">
+                                <label class="flex items-center justify-center p-3 border rounded-xl cursor-pointer transition {% if form.is_correct.value == 'True' %}bg-green-50 border-green-300{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
+                                    <input type="radio" name="is_correct" value="True" class="mr-2" {% if form.is_correct.value == 'True' %}checked{% endif %}>
+                                    <span class="flex items-center text-green-700">
+                                        <svg class="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                        </svg>
+                                        Correct
+                                    </span>
+                                </label>
+                                <label class="flex items-center justify-center p-3 border rounded-xl cursor-pointer transition {% if form.is_correct.value == 'False' %}bg-red-50 border-red-300{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
+                                    <input type="radio" name="is_correct" value="False" class="mr-2" {% if form.is_correct.value == 'False' %}checked{% endif %}>
+                                    <span class="flex items-center text-red-700">
+                                        <svg class="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                        </svg>
+                                        Incorrect
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Feedback -->
+                        <div class="mb-6">
+                            <label for="{{ form.feedback.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+                                Feedback (Optional)
+                            </label>
+                            <textarea name="{{ form.feedback.name }}" 
+                                      id="{{ form.feedback.id_for_label }}"
+                                      rows="4"
+                                      class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-transparent"
+                                      placeholder="Provide feedback to the student...">{{ form.feedback.value|default:'' }}</textarea>
+                        </div>
+
+                        <!-- Navigation Buttons -->
+                        <div class="flex gap-2">
+                            {% if current_index > 0 %}
+                            <button type="submit" name="prev" 
+                                    class="flex-1 px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-700 font-medium hover:bg-slate-50 transition">
+                                ← Previous
+                            </button>
+                            {% endif %}
+                            
+                            {% if current_index < total_questions|add:"-1" %}
+                            <button type="submit" name="next" 
+                                    class="flex-1 px-4 py-3 bg-amber-600 text-white rounded-xl font-medium hover:bg-amber-700 transition">
+                                Next →
+                            </button>
+                            {% else %}
+                            <button type="submit" name="complete" 
+                                    class="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition">
+                                Complete Grading
+                            </button>
+                            {% endif %}
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="text-center py-16 bg-white rounded-2xl border border-slate-100">
+        <svg class="mx-auto h-12 w-12 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+        <h3 class="mt-4 text-lg font-medium text-slate-900">No answers to grade</h3>
+        <p class="mt-1 text-slate-500">This attempt has no text answers.</p>
+        <div class="mt-6">
+            <a href="{% url 'exams:grading_dashboard' %}" class="inline-flex items-center px-6 py-3 bg-amber-600 text-white rounded-xl font-semibold hover:bg-amber-700 transition">
+                Back to Dashboard
+            </a>
+        </div>
+    </div>
+    {% endif %}
+</div>
 {% endblock %}

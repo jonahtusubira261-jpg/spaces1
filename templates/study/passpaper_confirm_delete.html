@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Delete Pass Paper | Spaces{% endblock %}
+
+{% block content %}
+<div class="max-w-lg mx-auto px-4 py-8">
+    <div class="bg-white rounded-lg shadow p-6">
+        <h1 class="text-2xl font-bold text-red-600 mb-4">Delete Pass Paper</h1>
+        
+        <p class="mb-4">Are you sure you want to delete "<strong>{{ object.title }}</strong>"?</p>
+        
+        <div class="bg-yellow-50 border border-yellow-200 rounded p-4 mb-6">
+            <p class="text-sm text-yellow-800">
+                <strong>Warning:</strong> This action cannot be undone. The file will be permanently removed from Cloudinary and all download records will be lost.
+            </p>
+        </div>
+        
+        <form method="post">
+            {% csrf_token %}
+            <div class="flex justify-end gap-3">
+                <a href="{% url 'study:passpaper_detail' object.id %}" class="px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600">
+                    Cancel
+                </a>
+                <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
+                    Yes, Delete Paper
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

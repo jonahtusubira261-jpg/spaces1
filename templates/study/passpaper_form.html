@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load static crispy_forms_tags %}
+
+{% block title %}{{ title|default:"Upload Past Paper" }} | Spaces{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto px-4 py-8">
+    <div class="mb-6">
+        <h1 class="text-2xl font-bold">{{ title|default:"Upload Past Paper" }}</h1>
+        <p class="text-gray-600">Share past examination papers with students</p>
+    </div>
+    
+    <div class="bg-white rounded-lg shadow p-6">
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {{ form|crispy }}
+            
+            <div class="mt-6 flex justify-end gap-3">
+                <a href="{% url 'study:passpaper_list' %}" class="px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600">
+                    Cancel
+                </a>
+                <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                    {% if is_edit %}Update{% else %}Upload{% endif %} Paper
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

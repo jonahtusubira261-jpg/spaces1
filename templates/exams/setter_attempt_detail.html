@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+
+{% block title %}Attempt Details - {{ attempt.exam_set.title }} | Spaces{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 py-8">
+    <!-- Header -->
+    <div class="mb-6">
+        <div class="flex items-center justify-between">
+            <h1 class="text-2xl font-bold">Attempt Details</h1>
+            <a href="{% url 'exams:setter_dashboard' %}" class="text-blue-600 hover:underline">
+                ← Back to Dashboard
+            </a>
+        </div>
+    </div>
+
+    <!-- Student Info Card -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-6 mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+                <span class="text-sm text-gray-500">Student</span>
+                <div class="font-semibold">{{ attempt.user.get_full_name|default:attempt.user.username }}</div>
+                <div class="text-sm text-gray-600">{{ attempt.user.email }}</div>
+            </div>
+            <div>
+                <span class="text-sm text-gray-500">Exam</span>
+                <div class="font-semibold">{{ attempt.exam_set.title }}</div>
+            </div>
+            <div>
+                <span class="text-sm text-gray-500">Submitted</span>
+                <div class="font-semibold">{{ attempt.end_time|date:"M d, Y, g:i a" }}</div>
+            </div>
+            <div>
+                <span class="text-sm text-gray-500">Duration</span>
+                <div class="font-semibold">{{ duration_minutes }} minutes</div>
+            </div>
+        </div>
+        <div class="mt-4 flex gap-2">
+            <span class="px-3 py-1 rounded-full text-xs font-medium
+                {% if attempt.is_first_attempt %}bg-blue-100 text-blue-800{% else %}bg-green-100 text-green-800{% endif %}">
+                {{ attempt.is_first_attempt|yesno:"First Attempt,Practice" }}
+            </span>
+            <span class="px-3 py-1 rounded-full text-xs font-medium
+                {% if attempt.status == 'GRADED' %}bg-green-100 text-green-800
+                {% elif attempt.status == 'SUBMITTED' %}bg-yellow-100 text-yellow-800
+                {% else %}bg-gray-100 text-gray-800{% endif %}">
+                {{ attempt.get_status_display }}
+            </span>
+            {% if attempt.results_released %}
+            <span class="px-3 py-1 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
+                Released on {{ attempt.released_at|date:"M d, Y" }}
+            </span>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Answers List -->
+    <div class="space-y-4">
+        {% for answer in answers %}
+        <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+            <div class="px-6 py-4 bg-slate-50 border-b flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <span class="font-semibold">Question {{ answer.question.display_number }}</span>
+                    <span class="px-2 py-1 text-xs rounded
+                        {% if answer.question.question_type == 'MCQ' %}bg-purple-100 text-purple-800{% else %}bg-emerald-100 text-emerald-800{% endif %}">
+                        {{ answer.question.get_question_type_display }}
+                    </span>
+                    <span class="text-sm text-gray-600">{{ answer.question.points }} marks</span>
+                </div>
+                <span class="px-3 py-1 rounded-full text-xs font-medium
+                    {% if answer.is_correct == True %}bg-green-100 text-green-800
+                    {% elif answer.is_correct == False %}bg-red-100 text-red-800
+                    {% else %}bg-gray-100 text-gray-800{% endif %}">
+                    {% if answer.is_correct == True %}Correct
+                    {% elif answer.is_correct == False %}Incorrect
+                    {% else %}Not Graded{% endif %}
+                </span>
+            </div>
+            <div class="p-6">
+                <p class="text-gray-800 mb-4">{{ answer.question.text }}</p>
+                
+                <div class="mb-4">
+                    <span class="text-sm font-medium text-gray-600">Student's Answer:</span>
+                    <div class="mt-1 p-3 bg-gray-50 rounded-lg">
+                        {% if answer.question.question_type == 'MCQ' %}
+                            <p class="font-mono">{{ answer.mcq_answer }}</p>
+                        {% else %}
+                            <p class="whitespace-pre-wrap">{{ answer.text_answer }}</p>
+                        {% endif %}
+                    </div>
+                </div>
+                
+                {% if answer.question.question_type == 'MCQ' %}
+                <div class="mb-4">
+                    <span class="text-sm font-medium text-green-600">Correct Answer:</span>
+                    <div class="mt-1 p-2 bg-green-50 rounded-lg">
+                        {{ answer.question.correct_choice }}
+                    </div>
+                </div>
+                {% else %}
+                    {% if answer.question.reference_answer %}
+                    <div class="mb-4">
+                        <span class="text-sm font-medium text-blue-600">Reference Answer:</span>
+                        <div class="mt-1 p-3 bg-blue-50 rounded-lg text-sm">
+                            {{ answer.question.reference_answer }}
+                        </div>
+                    </div>
+                    {% endif %}
+                {% endif %}
+                
+                {% with grading=answer.gradings.first %}
+                    {% if grading and grading.feedback %}
+                    <div class="mt-4 p-3 bg-purple-50 rounded-lg">
+                        <span class="text-sm font-medium text-purple-600">Feedback:</span>
+                        <p class="mt-1 text-sm">{{ grading.feedback }}</p>
+                        <p class="text-xs text-gray-500 mt-1">By {{ grading.graded_by.username }} on {{ grading.graded_at|date:"M d, Y" }}</p>
+                    </div>
+                    {% endif %}
+                {% endwith %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Action Buttons -->
+    {% if attempt.status == 'SUBMITTED' %}
+    <div class="mt-6 flex justify-end">
+        <a href="{% url 'exams:setter_release_results' attempt.id %}" 
+           class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700">
+            Review & Release Results
+        </a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

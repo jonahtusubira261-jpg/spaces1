@@ -16,10 +16,10 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 urlpatterns = [
+path('', include('trends.urls')),
 path('admin/', admin.site.urls),
 path('exams/', include('exams.urls', namespace='exams')),
 path('study/', include('study.urls', namespace='study')),
-path('', include('trends.urls')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
 === core/consumers.py ===
@@ -30,6 +30,13 @@ await self.accept()
 await self.send(text_data="WebSocket connected")
 async def receive(self, text_data):
 pass
+
+=== core/context_processors.py ===
+from django.conf import settings
+def cloudinary_settings(request):
+return {
+'cloudinary_cloud_name': settings.CLOUDINARY_CLOUD_NAME,
+}
 
 === core/models.py ===
 from django.db import models
@@ -44,6 +51,98 @@ from . import consumers
 websocket_urlpatterns = [
 re_path(r'ws/signal/$', consumers.SignalingConsumer.as_asgi()),
 ]
+
+=== core/services/cloudinary_service.py ===
+import cloudinary
+import cloudinary.api
+import cloudinary.uploader
+from django.conf import settings
+class CloudinaryService:
+def __init__(self):
+cloudinary.config(
+cloud_name=settings.CLOUDINARY_STORAGE['CLOUD_NAME'],
+api_key=settings.CLOUDINARY_STORAGE['API_KEY'],
+api_secret=settings.CLOUDINARY_STORAGE['API_SECRET'],
+secure=True
+)
+def upload_file(self, file, folder=None, public_id=None, resource_type='auto', **options):
+try:
+upload_options = {
+'resource_type': resource_type,
+'folder': folder,
+'public_id': public_id,
+'overwrite': True,
+**options
+}
+result = cloudinary.uploader.upload(file, **upload_options)
+return {
+'success': True,
+'url': result['secure_url'],
+'public_id': result['public_id'],
+'format': result.get('format'),
+'width': result.get('width'),
+'height': result.get('height'),
+'bytes': result.get('bytes')
+}
+except Exception as e:
+return {
+'success': False,
+'error': str(e)
+}
+def delete_file(self, public_id, resource_type='image'):
+try:
+result = cloudinary.uploader.destroy(public_id, resource_type=resource_type)
+return {
+'success': result['result'] == 'ok',
+'result': result
+}
+except Exception as e:
+return {
+'success': False,
+'error': str(e)
+}
+def get_video_thumbnail(self, public_id, **options):
+transform = {
+'width': options.get('width', 400),
+'height': options.get('height', 300),
+'crop': 'fill',
+'start_offset': options.get('start_offset', '1'),
+'resource_type': 'video'
+}
+url = cloudinary.CloudinaryVideo(public_id).build_url(**transform)
+return url
+def get_optimized_url(self, public_id, **options):
+transform = {
+'quality': 'auto',
+'fetch_format': 'auto',
+**options
+}
+url = cloudinary.CloudinaryImage(public_id).build_url(**transform)
+return url
+def generate_signature(self, params_to_sign):
+return cloudinary.utils.api_sign_request(
+params_to_sign,
+settings.CLOUDINARY_STORAGE['API_SECRET']
+)
+def get_upload_preset(self):
+return {
+'cloud_name': settings.CLOUDINARY_STORAGE['CLOUD_NAME'],
+'api_key': settings.CLOUDINARY_STORAGE['API_KEY'],
+'upload_preset': 'your_upload_preset'
+}
+def check_connection(self):
+try:
+result = cloudinary.api.ping()
+return {
+'connected': True,
+'status': result.get('status', 'ok')
+}
+except Exception as e:
+return {
+'connected': False,
+'error': str(e)
+}
+cloudinary_service = CloudinaryService()
 
 === core/urls.py ===
 from django.urls import path
@@ -276,29 +375,84 @@ class Command(BaseCommand):
 help = 'Processes auto-submission of timed-out exam attempts'
 def _log_to_file(self, message):
 
+=== exams/management/commands/emoji_reference.py ===
+EMOJI = {
+'SUCCESS': '✅',
+'ERROR': '❌',
+'WARNING': '⚠️',
+'INFO': 'ℹ️',
+'START': '🚀',
+'STOP': '🛑',
+'PAUSE': '⏸️',
+'PLAY': '▶️',
+'FINISH': '🏁',
+'CLOCK': '⏰',
+'ALARM': '⏱️',
+'HOURGLASS': '⌛',
+'DATABASE': '🗄️',
+'REDIS': '📦',
+'EXAM': '📝',
+'USER': '👤',
+'GROUP': '👥',
+'RIGHT': '➡️',
+'LEFT': '⬅️',
+'UP': '⬆️',
+'DOWN': '⬇️',
+'CHECK': '✓',
+'CROSS': '✗',
+'STAR': '⭐',
+'FIRE': '🔥',
+'ZAP': '⚡',
+'GEAR': '⚙️',
+'LOCK': '🔒',
+'UNLOCK': '🔓',
+'KEY': '🔑',
+'BELL': '🔔',
+'MAIL': '📧',
+'PHONE': '📱',
+'COMPUTER': '💻',
+'SMILE': '😊',
+'SAD': '😢',
+'ANGRY': '😠',
+'SURPRISED': '😮',
+'SUN': '☀️',
+'CLOUD': '☁️',
+'RAIN': '☔',
+'SNOW': '❄️',
+'HEART': '❤️',
+'BROKEN_HEART': '💔',
+'ZERO': '⓪',
+'ONE': '①',
+'TWO': '②',
+'THREE': '③',
+'FOUR': '④',
+'FIVE': '⑤',
+'SIX': '⑥',
+'SEVEN': '⑦',
+'EIGHT': '⑧',
+'NINE': '⑨',
+'TEN': '⑩',
+}
+
 === exams/models.py ===
 import uuid
 import hashlib
 from django.db import models
 from django.utils import timezone
-from django.core.exceptions import ValidationError
 from django.conf import settings
-from django.db.models import Q
-from trends.models import *
+from trends.models import User, Subject, Topic
 from .constants import (
 QUESTION_TYPE_MCQ, QUESTION_TYPE_TEXT, QUESTION_TYPE_CHOICES,
 EXAM_SET_TYPE_FREE, EXAM_SET_TYPE_PREMIUM, EXAM_SET_TYPE_REWARD, EXAM_SET_TYPE_CHOICES,
 ATTEMPT_STATUS_IN_PROGRESS, ATTEMPT_STATUS_SUBMITTED, ATTEMPT_STATUS_AUTO_SUBMITTED,
 ATTEMPT_STATUS_GRADING_PENDING, ATTEMPT_STATUS_GRADED, ATTEMPT_STATUS_CHOICES,
-GRADING_CORRECT, GRADING_INCORRECT, GRADING_CHOICES
 )
 from .services.redis_service import redis_service
-import time
-from django.db import transaction
-class ExamSet(UUIDMixin):
+class ExamSet(models.Model):
+id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 title = models.CharField(max_length=200)
 description = models.TextField()
-creator = models.ForeignKey(User, on_delete=models.CASCADE)
+creator = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_exam_sets')
 set_type = models.CharField(max_length=10, choices=EXAM_SET_TYPE_CHOICES, default=EXAM_SET_TYPE_FREE)
 credits_required = models.PositiveIntegerField(default=0)
 subject = models.ForeignKey(Subject, on_delete=models.CASCADE)
@@ -315,134 +469,362 @@ return f"exm-{str(self.id)[:7]}"
 def save(self, *args, **kwargs):
 created = not self.pk
 super().save(*args, **kwargs)
-if self.questions.filter(question_type=QUESTION_TYPE_TEXT).exists():
-if self.reward_eligible:
+if self.questions.filter(question_type=QUESTION_TYPE_TEXT).exists() and self.reward_eligible:
 self.reward_eligible = False
 super().save(update_fields=['reward_eligible'])
 def generate_hash(self):
-answers = self.answers.select_related('question').order_by('question__order')
-data = f"{self.id}{self.start_time.timestamp()}"
-for answer in answers:
+data = f"{self.id}{self.created_at.timestamp()}"
+for question in self.questions.order_by('order'):
+data += f"{question.id}{question.text}{question.points}"
+if question.question_type == QUESTION_TYPE_MCQ:
+data += f"{question.choices}{question.correct_choice}"
+else:
+data += f"{question.reference_answer}{question.max_length}"
+return hashlib.sha256(data.encode()).hexdigest()
+def generate_assessment_hash(self):
+return hashlib.sha256(f"{self.id}-assessment".encode()).hexdigest()
+class Question(models.Model):
+id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+exam_set = models.ForeignKey(ExamSet, on_delete=models.CASCADE, related_name='questions')
+text = models.TextField()
+order = models.PositiveIntegerField(default=1)
+points = models.PositiveIntegerField(default=1)
+question_type = models.CharField(max_length=4, choices=QUESTION_TYPE_CHOICES, default=QUESTION_TYPE_MCQ)
+choices = models.JSONField(default=list, blank=True)
+correct_choice = models.CharField(max_length=1, blank=True,null=True)
+reference_answer = models.TextField(blank=True,null=True)
+max_length = models.PositiveIntegerField(null=True, blank=True)
+created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_questions')
+created_at = models.DateTimeField(auto_now_add=True,null=True)
+return f"{self.exam_set.title} - Q{self.order}"
+@property
+def uid(self):
+return f"q-{str(self.id)[:7]}"
+class Answer(models.Model):
+id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+attempt = models.ForeignKey('ExamAttempt', on_delete=models.CASCADE, related_name='answers')
+question = models.ForeignKey(Question, on_delete=models.CASCADE)
+mcq_answer = models.CharField(max_length=1, blank=True,null=True)
+text_answer = models.TextField(blank=True,null=True)
+is_correct = models.BooleanField(null=True, blank=True)
+graded_at = models.DateTimeField(null=True, blank=True)
+created_at = models.DateTimeField(auto_now_add=True,null=True)
+return f"Answer to {self.question}"
+def save(self, *args, **kwargs):
+if self.question.question_type == QUESTION_TYPE_MCQ and self.mcq_answer:
+self.is_correct = (self.mcq_answer.upper() == self.question.correct_choice.upper())
+super().save(*args, **kwargs)
+@property
+def uid(self):
+return f"ans-{str(self.id)[:7]}"
+class Grading(models.Model):
+id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+attempt = models.ForeignKey('ExamAttempt', on_delete=models.CASCADE, related_name='gradings')
+question = models.ForeignKey(Question, on_delete=models.CASCADE)
+is_correct = models.BooleanField()
+feedback = models.TextField(blank=True,null=True)
+graded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+graded_at = models.DateTimeField(auto_now_add=True)
+unique_together = [('attempt', 'question')]
+return f"Grading for {self.attempt} - Q{self.question.order}"
+@property
+def uid(self):
+return f"grd-{str(self.id)[:7]}"
+class Correction(models.Model):
+id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+exam_set = models.ForeignKey(ExamSet, on_delete=models.CASCADE, related_name='corrections')
+question = models.ForeignKey(Question, on_delete=models.CASCADE, related_name='corrections')
+explanation = models.TextField()
+created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+created_at = models.DateTimeField(auto_now_add=True)
+unique_together = [('exam_set', 'question')]
+return f"Correction for {self.exam_set.title} Q{self.question.order}"
+@property
+def uid(self):
+return f"corr-{str(self.id)[:7]}"
+class ExamAttempt(models.Model):
+id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='exam_attempts')
+exam_set = models.ForeignKey(ExamSet, on_delete=models.CASCADE, related_name='attempts')
+start_time = models.DateTimeField(default=timezone.now)
+end_time = models.DateTimeField(null=True, blank=True)
+status = models.CharField(max_length=20, choices=ATTEMPT_STATUS_CHOICES, default=ATTEMPT_STATUS_IN_PROGRESS)
+is_first_attempt = models.BooleanField(default=True)
+final_score = models.FloatField(null=True, blank=True)
+assessment_hash = models.CharField(max_length=64, blank=True)
+graded_at = models.DateTimeField(null=True, blank=True)
+return f"{self.user.username} - {self.exam_set.title} ({self.get_status_display()})"
+@property
+def uid(self):
+return f"att-{str(self.id)[:7]}"
+@property
+def time_remaining(self):
+if self.status != ATTEMPT_STATUS_IN_PROGRESS:
+return 0
+elapsed = (timezone.now() - self.start_time).total_seconds()
+total = self.exam_set.duration_minutes * 60
+remaining = total - elapsed
+return max(0, int(remaining))
+@property
+def submission_hash(self):
+state = redis_service.get_attempt_state(str(self.id))
+return int(state.get('browser_leaves', 0)) if state else 0
+def mark_as_submitted(self, auto_submitted=False):
+self.end_time = timezone.now()
+self.status = ATTEMPT_STATUS_AUTO_SUBMITTED if auto_submitted else ATTEMPT_STATUS_SUBMITTED
+if self.exam_set.questions.filter(question_type=QUESTION_TYPE_TEXT).exists():
+self.status = ATTEMPT_STATUS_GRADING_PENDING
+self.save()
+def generate_assessment_hash(self):
+data = f"{self.id}{self.end_time.timestamp()}"
+for answer in self.answers.order_by('question__order'):
 if answer.question.question_type == QUESTION_TYPE_MCQ:
 data += f"{answer.question.id}{answer.mcq_answer}"
 else:
 data += f"{answer.question.id}{answer.text_answer}"
 return hashlib.sha256(data.encode()).hexdigest()
-def generate_assessment_hash(self):
-mcq_answers = self.answers.filter(question__question_type=QUESTION_TYPE_MCQ)
-total_points = 0
-earned_points = 0
-for answer in mcq_answers:
-question = answer.question
-user_choice = (answer.mcq_answer or '').strip().upper()
-correct_choice = (question.correct_choice or '').strip().upper()
-answer.is_correct = (user_choice == correct_choice)
-answer.save()
-total_points += question.points
-if answer.is_correct:
-earned_points += question.points
-return earned_points, total_points
-def calculate_final_score(self):
+class TextAssessmentSession(models.Model):
+id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+setter = models.ForeignKey(
+settings.AUTH_USER_MODEL,
+on_delete=models.CASCADE,
+related_name='grading_sessions'
+)
+attempt = models.ForeignKey(
+ExamAttempt,
+on_delete=models.CASCADE,
+related_name='assessment_sessions'
+)
+created_at = models.DateTimeField(auto_now_add=True)
+completed_at = models.DateTimeField(null=True, blank=True)
+immutable_hash = models.CharField(max_length=64, blank=True)
+return f"Grading session for {self.attempt} by {self.setter.username}"
+@property
+def uid(self):
+return f"ses-{str(self.id)[:7]}"
+@property
+def is_completed(self):
+return self.completed_at is not None
+def mark_as_completed(self):
+self.completed_at = timezone.now()
+self.save()
+self.immutable_hash = hashlib.sha256(f"{self.id}{self.completed_at.timestamp()}".encode()).hexdigest()
+self.save(update_fields=['immutable_hash'])
+class TextQuestionAssessment(models.Model):
+id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+session = models.ForeignKey(
+TextAssessmentSession,
+on_delete=models.CASCADE,
+related_name='assessments'
+)
+question = models.ForeignKey(
+Question,
+on_delete=models.CASCADE
+)
+feedback = models.TextField(blank=True,null=True)
+created_at = models.DateTimeField(auto_now_add=True,null=True)
+assessed_at = models.DateTimeField(auto_now_add=True)
+unique_together = [('session', 'question')]
+return f"Assessment of {self.question} - Score: {self.score}"
+@property
+def uid(self):
+return f"asmt-{str(self.id)[:7]}"
+
+=== exams/services/grading_service.py ===
+import re
+import nltk
+from fuzzywuzzy import fuzz
+from nltk.tokenize import word_tokenize, sent_tokenize
+from nltk.corpus import stopwords
+from nltk.stem import WordNetLemmatizer
+try:
+nltk.data.find('tokenizers/punkt_tab')
+except LookupError:
+nltk.download('punkt_tab')
+try:
+nltk.data.find('corpora/stopwords')
+except LookupError:
+nltk.download('stopwords')
+try:
+nltk.data.find('taggers/averaged_perceptron_tagger_eng')
+except LookupError:
+nltk.download('averaged_perceptron_tagger_eng')
+try:
+nltk.data.find('corpora/wordnet')
+except LookupError:
+nltk.download('wordnet')
+class StrictGradingService:
+def __init__(self, keyword_threshold=90, grammar_penalty=25):
+self.keyword_threshold = keyword_threshold
+self.grammar_penalty = grammar_penalty
+self.stop_words = set(stopwords.words('english'))
+self.lemmatizer = WordNetLemmatizer()
+self.bad_grammar_patterns = [
+(r'\b\w+ (is|are|was|were) \w+ing\b', 'Check verb form'),
+(r'\b(he|she|it) \w+[^s]\b', 'Subject-verb agreement'),
+(r'\b(they|we) \w+s\b', 'Subject-verb agreement'),
+]
+def lemmatize_words(self, text):
+words = word_tokenize(text.lower())
+lemmas = [self.lemmatizer.lemmatize(w, pos='v') for w in words]
+keywords = [w for w in lemmas if w not in self.stop_words and len(w) > 3]
+return list(set(keywords))
+def check_keywords_present(self, student_text, required_keywords):
+Comprehensive grammar and spelling check.
+Returns (has_critical_issues, issues_list, severity_score)
+Grade student answer.
+Returns score, is_correct, feedback.
 
 === exams/services/redis_service.py ===
 import redis
 import time
 import logging
-import os
 from django.conf import settings
 logger = logging.getLogger(__name__)
 class RedisService:
 def __init__(self):
-if self._connected:
-return True
-if self._initialized and not self._connected:
-return False
-self._initialized = True
-self._redis_url = os.environ.get('REDIS_URL', 'redis://localhost:6379')
-import sys
-if 'manage.py' in sys.argv[0] and 'runserver' not in ' '.join(sys.argv):
-logger.info("Skipping Redis connection during Django management commands")
-return False
-if self._redis_url == 'redis://localhost:6379':
-if settings.DEBUG:
-logger.warning("Using default Redis URL, Redis features will work when URL is set")
-return False
-else:
-logger.error("Redis URL not configured in production!")
-return False
+if not hasattr(settings, 'REDIS_GRADING_QUEUE_KEY'):
+settings.REDIS_GRADING_QUEUE_KEY = 'grading_queue'
+if not hasattr(settings, 'REDIS_AUTO_SUBMIT_KEY'):
+settings.REDIS_AUTO_SUBMIT_KEY = 'auto_submit'
 try:
-logger.info(f"🔌 Establishing Redis connection to: {self._redis_url}")
-connection_params = {
-'decode_responses': True,
-'socket_connect_timeout': 5,
-'socket_keepalive': True,
-'retry_on_timeout': True,
-'max_connections': 10,
-'health_check_interval': 30,
-}
-if self._redis_url.startswith('rediss://'):
-connection_params['ssl_cert_reqs'] = None
-connection_params['ssl'] = True
-logger.info("Using SSL for Redis connection")
-max_retries = 3
-for attempt in range(max_retries):
-try:
-self._redis_client = redis.from_url(self._redis_url, **connection_params)
-self._redis_client.ping()
-self._connected = True
-logger.info("✅ Redis connected successfully")
-try:
-info = self._redis_client.info()
-logger.info(f"Redis version: {info.get('redis_version')}, "
-f"Memory used: {info.get('used_memory_human')}")
-except:
-pass
-return True
-except redis.ConnectionError as e:
-if attempt < max_retries - 1:
-wait_time = 2 * (attempt + 1)
-logger.warning(f"Redis connection attempt {attempt + 1} failed, retrying in {wait_time}s: {str(e)}")
-time.sleep(wait_time)
+redis_url = getattr(settings, 'REDIS_URL', 'redis://localhost:6379')
+if redis_url.startswith('redis://'):
+import urllib.parse
+parsed = urllib.parse.urlparse(redis_url)
+host = parsed.hostname or 'localhost'
+port = parsed.port or 6379
+password = parsed.password
 else:
-logger.error(f"❌ Redis connection failed after {max_retries} retries: {str(e)}")
-if settings.DEBUG:
-logger.warning("Redis connection failed in development mode, continuing without Redis")
-self._redis_client = None
-return False
-else:
-logger.critical("Redis connection failed in production, but continuing")
-self._redis_client = None
-return False
+host = 'localhost'
+port = 6379
+password = None
+self.redis = redis.Redis(
+host=host,
+port=port,
+password=password,
+db=0,
+decode_responses=True,
+socket_connect_timeout=5
+)
+self.redis.ping()
+print(f"✅ Redis connected successfully to {host}:{port}")
+logger.info(f"Redis connected successfully to {host}:{port}")
 except Exception as e:
-logger.error(f"❌ Unexpected Redis error: {str(e)}")
-self._redis_client = None
-self._connected = False
-return False
-def _safe_operation(self, operation, *args, **kwargs):
-try:
-if self._ensure_connection() and self._redis_client:
-info = self._redis_client.info()
-return {
-'status': 'healthy',
-'url': self._redis_url,
-'version': info.get('redis_version', 'unknown'),
-'memory_used': info.get('used_memory_human', '0B'),
-'connected_clients': info.get('connected_clients', 0),
-'keys': self._redis_client.dbsize(),
-}
+print(f"❌ Redis connection failed: {str(e)}")
+logger.error(f"Redis connection failed: {str(e)}")
+if settings.DEBUG:
+print("⚠️ Running in DEBUG mode - Redis features will be simulated")
+self.redis = None
 else:
-return {
-'status': 'disconnected',
-'url': self._redis_url,
-'message': 'Redis not configured or connection failed'
-}
+raise e
+def cache_attempt_state(self, attempt_id, data, ttl=None):
+if not self.redis:
+print(f"⚠️ Redis not available - attempt state not cached for {attempt_id}")
+return
+try:
+key = f"{settings.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
+str_data = {k: str(v) for k, v in data.items()}
+self.redis.hset(key, mapping=str_data)
+if ttl:
+self.redis.expire(key, ttl)
+else:
+self.redis.expire(key, 86400)
+print(f"✅ Cached attempt state for {attempt_id}")
 except Exception as e:
-return {
-'status': 'error',
-'error': str(e),
-'url': self._redis_url
-}
-def is_connected(self):
+logger.error(f"Error caching attempt state: {str(e)}")
+def get_attempt_state(self, attempt_id):
+if not self.redis:
+print(f"⚠️ Redis not available - cannot get state for {attempt_id}")
+return {}
+try:
+key = f"{settings.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
+data = self.redis.hgetall(key)
+print(f"🔍 Got attempt state for {attempt_id}: {data}")
+return data
+except Exception as e:
+logger.error(f"Error getting attempt state: {str(e)}")
+return {}
+def delete_attempt_state(self, attempt_id):
+if not self.redis:
+return
+try:
+key = f"{settings.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
+self.redis.delete(key)
+print(f"🗑️ Deleted attempt state for {attempt_id}")
+except Exception as e:
+logger.error(f"Error deleting attempt state: {str(e)}")
+def add_to_grading_queue(self, attempt_id):
+if not self.redis:
+return
+try:
+self.redis.lpush(settings.REDIS_GRADING_QUEUE_KEY, attempt_id)
+except Exception as e:
+logger.error(f"Error adding to grading queue: {str(e)}")
+def get_next_grading_task(self):
+if not self.redis:
+return None
+try:
+return self.redis.rpop(settings.REDIS_GRADING_QUEUE_KEY)
+except Exception as e:
+logger.error(f"Error getting next grading task: {str(e)}")
+return None
+def schedule_auto_submit(self, attempt_id, exam_duration_minutes):
+if not self.redis:
+print(f"⚠️ Redis not available - auto-submit not scheduled for {attempt_id}")
+return
+try:
+delay_seconds = exam_duration_minutes * 60
+self.redis.zadd(
+settings.REDIS_AUTO_SUBMIT_KEY,
+{attempt_id: time.time() + delay_seconds}
+)
+print(f"⏰ Scheduled auto-submit for {attempt_id} in {exam_duration_minutes} minutes")
+except Exception as e:
+logger.error(f"Error scheduling auto-submit: {str(e)}")
+def get_due_auto_submits(self):
+if not self.redis:
+return []
+try:
+now = time.time()
+due = self.redis.zrangebyscore(
+settings.REDIS_AUTO_SUBMIT_KEY,
+0,
+now
+)
+if due:
+print(f"⏰ Found {len(due)} due auto-submits")
+return due
+except Exception as e:
+logger.error(f"Error getting due auto submits: {str(e)}")
+return []
+def clear_auto_submit(self, attempt_id):
+if not self.redis:
+return
+try:
+self.redis.zrem(settings.REDIS_AUTO_SUBMIT_KEY, attempt_id)
+print(f"🗑️ Cleared auto-submit for {attempt_id}")
+except Exception as e:
+logger.error(f"Error clearing auto submit: {str(e)}")
+def get_first_attempts(self):
+if not self.redis:
+return []
+try:
+pattern = f"{settings.REDIS_EXAM_ATTEMPTS_PREFIX}*"
+keys = self.redis.keys(pattern)
+attempts = []
+for key in keys:
+data = self.redis.hgetall(key)
+if data.get('is_first_attempt') == 'True':
+attempts.append({
+'attempt_id': key.replace(settings.REDIS_EXAM_ATTEMPTS_PREFIX, ''),
+'data': data
+})
+return attempts
+except Exception as e:
+logger.error(f"Error getting first attempts: {str(e)}")
+return []
+redis_service = RedisService()
 
 === exams/signals.py ===
 from django.db.models.signals import post_save
@@ -568,6 +950,11 @@ exam_set=exam_set,
 is_first_attempt=True
 ).first()
 context['has_first_attempt'] = bool(first_attempt)
+context['practice_attempts_count'] = ExamAttempt.objects.filter(
+user=self.request.user,
+exam_set=exam_set,
+is_first_attempt=False
+).count()
 return context
 class QuestionCreateView(LoginRequiredMixin, CreateView):
 template_name = 'exams/question_form.html'
@@ -607,19 +994,19 @@ return reverse('exams:exam_set_detail', kwargs={'pk': self.object.exam_set.id})
 class ExamAttemptStartView(LoginRequiredMixin, View):
 def get(self, request, pk):
 exam_set = get_object_or_404(ExamSet, pk=pk)
-if exam_set.set_type == 'PREMIUM' and request.user.credits < exam_set.credits_required:
-messages.warning(request, "You don't have enough credits to take this exam")
-return redirect('exams:exam_set_detail', pk=pk)
 any_attempt_exists = ExamAttempt.objects.filter(
 user=request.user,
 exam_set=exam_set
 ).exists()
-is_real_first_attempt = not any_attempt_exists
+is_first_attempt = not any_attempt_exists
+if is_first_attempt and exam_set.set_type == 'PREMIUM' and request.user.credits < exam_set.credits_required:
+messages.warning(request, "You don't have enough credits to take this exam")
+return redirect('exams:exam_set_detail', pk=pk)
 start_time = timezone.now()
 attempt = ExamAttempt.objects.create(
 user=request.user,
 exam_set=exam_set,
-is_first_attempt=is_real_first_attempt,
+is_first_attempt=is_first_attempt,
 start_time=start_time
 )
 redis_data = {
@@ -627,82 +1014,57 @@ redis_data = {
 'exam_set_id': str(exam_set.id),
 'start_time': str(start_time.timestamp()),
 'browser_leaves': '0',
-'is_first_attempt': str(is_real_first_attempt),
+'is_first_attempt': str(is_first_attempt),
 'current_question': '0'
 }
+if is_first_attempt:
 redis_service.cache_attempt_state(
 str(attempt.id),
 redis_data,
 exam_set.duration_minutes * 60 + 300
 )
-if is_real_first_attempt:
 redis_service.schedule_auto_submit(
 str(attempt.id),
 exam_set.duration_minutes
 )
+messages.info(request, "This is your first attempt - you have strict time limits and browser monitoring.")
+else:
+redis_service.cache_attempt_state(
+str(attempt.id),
+redis_data,
+7 * 24 * 60 * 60
+)
+messages.info(request, "Practice mode - take your time, no restrictions!")
 return redirect('exams:exam_interface', pk=attempt.id)
 class ExamInterfaceView(LoginRequiredMixin, View):
 def get(self, request, pk):
 attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
 if attempt.status != 'IN_PROGRESS':
 return redirect('exams:exam_result', pk=attempt.id)
-questions = list(attempt.exam_set.questions.order_by('order'))
-total_questions = len(questions)
-redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
-current_index = int(redis_data.get('current_question', 0))
-if 'go_to' in request.GET:
-go_to = int(request.GET.get('go_to'))
-if 0 <= go_to < total_questions:
-current_index = go_to
-redis_data['current_question'] = str(current_index)
-redis_service.cache_attempt_state(str(attempt.id), redis_data)
-question = questions[current_index]
-try:
-existing_answer = Answer.objects.get(attempt=attempt, question=question)
-form = AnswerForm(question=question, instance=existing_answer)
-except Answer.DoesNotExist:
-form = AnswerForm(question=question)
-time_remaining_seconds = int(attempt.time_remaining)
-minutes = time_remaining_seconds // 60
-seconds = time_remaining_seconds % 60
-time_remaining_display = f"{minutes}:{seconds:02d}"
-progress_percent = int((current_index / total_questions) * 100)
-answered_count = attempt.answers.values('question').distinct().count()
-unanswered_count = total_questions - answered_count
-context = {
-'attempt': attempt,
-'question': question,
-'questions': questions,
-'current_index': current_index,
-'total_questions': total_questions,
-'form': form,
-'is_first_attempt': attempt.is_first_attempt,
-'progress_percent': progress_percent,
-'time_remaining_display': time_remaining_display,
-'time_remaining_seconds': time_remaining_seconds,
-'question_range': range(total_questions),
-'unanswered_count': unanswered_count,
-}
-return render(request, 'exams/exam_interface.html', context)
-def post(self, request, pk):
-attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
 if request.POST.get('type') == 'browser_leave':
+if not attempt.is_first_attempt:
+return JsonResponse({'status': 'ignored', 'reason': 'practice mode'})
 redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
 leaves = int(redis_data.get('browser_leaves', 0)) + 1
 redis_service.cache_attempt_state(
 str(attempt.id),
 {**redis_data, 'browser_leaves': str(leaves)}
 )
+if leaves >= 3:
+pass
 return JsonResponse({'status': 'leave recorded', 'count': leaves})
-question = get_object_or_404(Question, pk=request.POST.get('question_id'))
+question_id = request.POST.get('question_id')
+if not question_id:
+return redirect('exams:exam_interface', pk=attempt.id)
+question = get_object_or_404(Question, pk=question_id)
 form = AnswerForm(request.POST, question=question)
 if form.is_valid():
 Answer.objects.update_or_create(
 attempt=attempt,
 question=question,
 defaults={
-'mcq_answer': form.cleaned_data.get('mcq_answer'),
-'text_answer': form.cleaned_data.get('text_answer')
+'mcq_answer': form.cleaned_data.get('mcq_answer', ''),
+'text_answer': form.cleaned_data.get('text_answer', '')
 }
 )
 redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
@@ -714,11 +1076,13 @@ if 0 <= new_index < total_questions:
 redis_data['current_question'] = str(new_index)
 redis_service.cache_attempt_state(str(attempt.id), redis_data)
 return redirect('exams:exam_interface', pk=attempt.id)
-if 'next' in request.POST and current_index < total_questions - 1:
+elif 'next' in request.POST:
+if current_index < total_questions - 1:
 redis_data['current_question'] = str(current_index + 1)
 redis_service.cache_attempt_state(str(attempt.id), redis_data)
 return redirect('exams:exam_interface', pk=attempt.id)
-elif 'prev' in request.POST and current_index > 0:
+elif 'prev' in request.POST:
+if current_index > 0:
 redis_data['current_question'] = str(current_index - 1)
 redis_service.cache_attempt_state(str(attempt.id), redis_data)
 return redirect('exams:exam_interface', pk=attempt.id)
@@ -728,6 +1092,8 @@ return redirect('exams:exam_interface', pk=attempt.id)
 class ExamSubmitView(LoginRequiredMixin, View):
 def get(self, request, pk):
 attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
+if attempt.status != 'IN_PROGRESS':
+return redirect('exams:exam_result', pk=attempt.id)
 total_questions = attempt.exam_set.questions.count()
 answered_questions = attempt.answers.values('question').distinct().count()
 unanswered_count = total_questions - answered_questions
@@ -743,14 +1109,29 @@ context = {
 return render(request, 'exams/exam_submit.html', context)
 def post(self, request, pk):
 attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
+if attempt.status != 'IN_PROGRESS':
+return redirect('exams:exam_result', pk=attempt.id)
 is_auto_submit = 'auto_submit' in request.POST
-answers = attempt.answers.all()
-for answer in answers:
-answer.save()
-attempt.mark_as_submitted(auto_submitted=is_auto_submit)
-if attempt.is_first_attempt:
+attempt.end_time = timezone.now()
+if is_auto_submit:
+attempt.status = 'AUTO_SUBMITTED'
+else:
+attempt.status = 'SUBMITTED'
+if (attempt.is_first_attempt and
+attempt.exam_set.questions.filter(question_type=QUESTION_TYPE_TEXT).exists() and
+not is_auto_submit):
+attempt.status = 'GRADING_PENDING'
+attempt.save()
 redis_service.delete_attempt_state(str(attempt.id))
+if attempt.is_first_attempt:
 redis_service.clear_auto_submit(str(attempt.id))
+if attempt.is_first_attempt:
+if attempt.status == 'GRADING_PENDING':
+messages.success(request, "Exam submitted successfully! Your text answers will be graded soon.")
+else:
+messages.success(request, "First attempt completed! Check your results below.")
+else:
+messages.success(request, "Practice attempt completed! You can review your answers below.")
 return redirect('exams:exam_result', pk=attempt.id)
 class GradingDashboardView(LoginRequiredMixin, ListView):
 model = ExamAttempt
@@ -765,6 +1146,9 @@ class GradingInterfaceView(LoginRequiredMixin, View):
 template_name = 'exams/grading_interface.html'
 def get(self, request, pk):
 attempt = get_object_or_404(ExamAttempt, pk=pk)
+if attempt.exam_set.creator != request.user:
+messages.error(request, "You don't have permission to grade this attempt")
+return redirect('exams:grading_dashboard')
 text_questions = attempt.exam_set.questions.filter(question_type=QUESTION_TYPE_TEXT)
 text_answers = Answer.objects.filter(
 attempt=attempt,
@@ -772,7 +1156,7 @@ question__in=text_questions
 ).select_related('question')
 redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
 current_index = int(redis_data.get('grading_index', 0))
-if text_answers:
+if text_answers and current_index < len(text_answers):
 current_answer = text_answers[current_index]
 form = GradingForm(initial={
 'is_correct': True,
@@ -792,6 +1176,9 @@ context = {
 return render(request, self.template_name, context)
 def post(self, request, pk):
 attempt = get_object_or_404(ExamAttempt, pk=pk)
+if attempt.exam_set.creator != request.user:
+messages.error(request, "You don't have permission to grade this attempt")
+return redirect('exams:grading_dashboard')
 answer = get_object_or_404(Answer, pk=request.POST.get('answer_id'))
 form = GradingForm(request.POST)
 if form.is_valid():
@@ -820,9 +1207,13 @@ redis_data['grading_index'] = str(current_index - 1)
 redis_service.cache_attempt_state(str(attempt.id), redis_data)
 return redirect('exams:grading_interface', pk=attempt.id)
 return redirect('exams:grading_submit', pk=attempt.id)
+return redirect('exams:grading_interface', pk=attempt.id)
 class GradingSubmitView(LoginRequiredMixin, View):
 def post(self, request, pk):
 attempt = get_object_or_404(ExamAttempt, pk=pk)
+if attempt.exam_set.creator != request.user:
+messages.error(request, "You don't have permission to grade this attempt")
+return redirect('exams:grading_dashboard')
 total_points = 0
 earned_points = 0
 for answer in attempt.answers.all():
@@ -851,25 +1242,15 @@ class ExamResultView(LoginRequiredMixin, DetailView):
 model = ExamAttempt
 template_name = 'exams/exam_result.html'
 context_object_name = 'attempt'
+def get_queryset(self):
+if self.request.user.profile.role == 'setter':
+return ExamAttempt.objects.filter(exam_set__creator=self.request.user)
+return ExamAttempt.objects.filter(user=self.request.user)
 def get_context_data(self, **kwargs):
 context = super().get_context_data(**kwargs)
 attempt = self.object
-with open("exam_monitor.log", "a") as f:
-f.write(f"[{timezone.now()}] RESULT_VIEW: Attempt {attempt.id} by {self.request.user.username}\n")
-f.write(f" - Score: {attempt.final_score}%\n")
-f.write(f" - Status: {attempt.status}\n")
-f.write(f" - Auto-submitted: {attempt.status == 'AUTO_SUBMITTED'}\n")
 answers = attempt.answers.select_related('question').order_by('question__order')
 context['answers'] = answers
-with open("exam_monitor.log", "a") as f:
-f.write(f" - Answer count: {answers.count()}\n")
-for answer in answers:
-f.write(f" Q{answer.question.order}: ")
-if answer.question.question_type == 'MCQ':
-f.write(f"MCQ: {answer.mcq_answer} (Correct: {answer.question.correct_choice})")
-else:
-f.write(f"TEXT: {answer.text_answer[:50]}...")
-f.write(f" - Graded: {answer.is_correct}\n")
 correct_answers = 0
 incorrect_answers = 0
 for answer in answers:
@@ -879,6 +1260,11 @@ else:
 incorrect_answers += 1
 context['correct_answers'] = correct_answers
 context['incorrect_answers'] = incorrect_answers
+corrections = Correction.objects.filter(
+exam_set=attempt.exam_set,
+question__in=[a.question for a in answers]
+).select_related('question')
+context['corrections'] = corrections
 context['debug_info'] = {
 'submission_time': attempt.end_time,
 'grading_time': attempt.graded_at,
@@ -904,93 +1290,6 @@ form.instance.created_by = self.request.user
 return super().form_valid(form)
 def get_success_url(self):
 return reverse('exams:exam_set_detail', kwargs={'pk': self.kwargs['exam_set_id']})
-class AssessmentDashboardView(LoginRequiredMixin, ListView):
-model = ExamAttempt
-template_name = 'exams/assessment_dashboard.html'
-context_object_name = 'pending_attempts'
-def get_queryset(self):
-return ExamAttempt.objects.filter(
-status='GRADING_PENDING',
-exam_set__creator=self.request.user
-).order_by('-end_time')
-class StartAssessmentView(LoginRequiredMixin, View):
-def get(self, request, pk):
-attempt = get_object_or_404(ExamAttempt, pk=pk)
-session = TextAssessmentSession.objects.create(
-setter=request.user,
-attempt=attempt
-)
-return redirect('exams:assessment_interface', session_id=session.id)
-class AssessmentInterfaceView(LoginRequiredMixin, View):
-template_name = 'exams/assessment_interface.html'
-def get(self, request, session_id):
-session = get_object_or_404(TextAssessmentSession, pk=session_id, setter=request.user)
-attempt = session.attempt
-text_questions = attempt.exam_set.questions.filter(
-question_type=QUESTION_TYPE_TEXT
-).exclude(
-id__in=session.assessments.values_list('question_id', flat=True)
-).order_by('order')
-current_question = text_questions.first() if text_questions.exists() else None
-answer = None
-if current_question:
-answer = Answer.objects.filter(
-attempt=attempt,
-question=current_question
-).first()
-context = {
-'session': session,
-'attempt': attempt,
-'question': current_question,
-'answer': answer,
-'remaining': text_questions.count(),
-'total_text_questions': attempt.exam_set.questions.filter(
-question_type=QUESTION_TYPE_TEXT).count(),
-'completed': session.assessments.count()
-}
-return render(request, self.template_name, context)
-def post(self, request, session_id):
-session = get_object_or_404(TextAssessmentSession, pk=session_id, setter=request.user)
-question_id = request.POST.get('question_id')
-question = get_object_or_404(Question, pk=question_id)
-TextQuestionAssessment.objects.create(
-session=session,
-question=question,
-score=int(request.POST.get('score', 0)),
-feedback=request.POST.get('feedback', '')
-)
-total_text_questions = session.attempt.exam_set.questions.filter(
-question_type=QUESTION_TYPE_TEXT).count()
-if session.assessments.count() >= total_text_questions:
-return redirect('exams:assessment_submit', session_id=session.id)
-return redirect('exams:assessment_interface', session_id=session.id)
-class AssessmentSubmitView(LoginRequiredMixin, View):
-template_name = 'exams/assessment_submit.html'
-def get(self, request, session_id):
-session = get_object_or_404(TextAssessmentSession, pk=session_id, setter=request.user)
-return render(request, self.template_name, {'session': session})
-def post(self, request, session_id):
-session = get_object_or_404(TextAssessmentSession, pk=session_id, setter=request.user)
-session.mark_as_completed()
-total_points = 0
-earned_points = 0
-attempt = session.attempt
-mcq_answers = attempt.answers.filter(question__question_type=QUESTION_TYPE_MCQ)
-for answer in mcq_answers:
-total_points += answer.question.points
-if answer.is_correct:
-earned_points += answer.question.points
-for assessment in session.assessments.all():
-total_points += assessment.question.points
-earned_points += assessment.score
-attempt.final_score = (earned_points / total_points * 100) if total_points > 0 else 0
-attempt.status = 'GRADED'
-attempt.graded_at = timezone.now()
-if attempt.is_first_attempt:
-attempt.assessment_hash = attempt.generate_assessment_hash()
-attempt.save()
-messages.success(request, "Assessment completed successfully!")
-return redirect('exams:exam_result', pk=attempt.id)
 def add_mcq_question(request, set_id):
 exam_set = get_object_or_404(ExamSet, id=set_id)
 if request.method == 'POST':
@@ -1005,22 +1304,6 @@ form = MCQQuestionForm()
 return render(request, 'exams/mcq_question_form.html', {
 'form': form,
 'exam_set': exam_set,
-'debug_data': request.POST if request.method == 'POST' else None
-})
-def edit_mcq_question(request, set_id, question_id):
-exam_set = get_object_or_404(ExamSet, id=set_id)
-question = get_object_or_404(Question, id=question_id, exam_set=exam_set, question_type='MCQ')
-if request.method == 'POST':
-form = MCQQuestionForm(request.POST, instance=question)
-if form.is_valid():
-form.save()
-return redirect('exams:exam_set_detail', pk=exam_set.id)
-else:
-form = MCQQuestionForm(instance=question)
-return render(request, 'exams/mcq_question_form.html', {
-'form': form,
-'exam_set': exam_set,
-'question': question
 })
 def add_text_question(request, set_id):
 exam_set = get_object_or_404(ExamSet, id=set_id)
@@ -1031,7 +1314,7 @@ question = form.save(commit=False)
 question.exam_set = exam_set
 question.question_type = 'TEXT'
 question.save()
-return redirect('exam_set_detail', pk=exam_set.id)
+return redirect('exams:exam_set_detail', pk=exam_set.id)
 else:
 form = TextQuestionForm()
 return render(request, 'exams/text_question_form.html', {
@@ -1273,21 +1556,125 @@ except Exception as e:
 self.stderr.write(f'Error for {video.title}: {str(e)}')
 self.stdout.write(self.style.SUCCESS(f'Generated {count} thumbnails'))
 
+=== study/management/commands/migrate_to_cloudinary.py ===
+from django.core.management.base import BaseCommand
+from study.models import StudyResource
+from trends.models import Institution, Profile
+import cloudinary.uploader
+import os
+class Command(BaseCommand):
+help = 'Migrate existing local media files to Cloudinary'
+def handle(self, *args, **options):
+resources = StudyResource.objects.exclude(file='')
+for resource in resources:
+if resource.file and not hasattr(resource.file, 'public_id'):
+try:
+result = cloudinary.uploader.upload(
+resource.file.path,
+folder='study_resources/',
+resource_type='auto',
+public_id=f"resource_{resource.id}",
+overwrite=True
+)
+resource.file = result['public_id']
+resource.save()
+self.stdout.write(self.style.SUCCESS(f"✓ Migrated resource {resource.id}"))
+except Exception as e:
+self.stdout.write(self.style.ERROR(f"✗ Failed resource {resource.id}: {e}"))
+resources = StudyResource.objects.exclude(thumbnail='')
+for resource in resources:
+if resource.thumbnail and not hasattr(resource.thumbnail, 'public_id'):
+try:
+result = cloudinary.uploader.upload(
+resource.thumbnail.path,
+folder='resource_thumbnails/',
+public_id=f"thumb_{resource.id}",
+overwrite=True,
+transformation=[
+{'width': 400, 'height': 300, 'crop': 'fill'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
+resource.thumbnail = result['public_id']
+resource.save()
+self.stdout.write(self.style.SUCCESS(f"✓ Migrated thumbnail for resource {resource.id}"))
+except Exception as e:
+self.stdout.write(self.style.ERROR(f"✗ Failed thumbnail {resource.id}: {e}"))
+institutions = Institution.objects.exclude(logo='')
+for institution in institutions:
+if institution.logo and not hasattr(institution.logo, 'public_id'):
+try:
+result = cloudinary.uploader.upload(
+institution.logo.path,
+folder='institution_logos/',
+public_id=f"logo_{institution.id}",
+overwrite=True,
+transformation=[
+{'width': 200, 'height': 200, 'crop': 'fill', 'gravity': 'auto'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
+institution.logo = result['public_id']
+institution.save()
+self.stdout.write(self.style.SUCCESS(f"✓ Migrated logo for institution {institution.id}"))
+except Exception as e:
+self.stdout.write(self.style.ERROR(f"✗ Failed logo {institution.id}: {e}"))
+institutions = Institution.objects.exclude(banner='')
+for institution in institutions:
+if institution.banner and not hasattr(institution.banner, 'public_id'):
+try:
+result = cloudinary.uploader.upload(
+institution.banner.path,
+folder='institution_banners/',
+public_id=f"banner_{institution.id}",
+overwrite=True,
+transformation=[
+{'width': 1200, 'height': 300, 'crop': 'fill'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
+institution.banner = result['public_id']
+institution.save()
+self.stdout.write(self.style.SUCCESS(f"✓ Migrated banner for institution {institution.id}"))
+except Exception as e:
+self.stdout.write(self.style.ERROR(f"✗ Failed banner {institution.id}: {e}"))
+profiles = Profile.objects.exclude(profile_picture='')
+for profile in profiles:
+if profile.profile_picture and not hasattr(profile.profile_picture, 'public_id'):
+try:
+result = cloudinary.uploader.upload(
+profile.profile_picture.path,
+folder='profile_pictures/',
+public_id=f"profile_{profile.user.id}",
+overwrite=True,
+transformation=[
+{'width': 300, 'height': 300, 'crop': 'fill', 'gravity': 'face'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
+profile.profile_picture = result['public_id']
+profile.save()
+self.stdout.write(self.style.SUCCESS(f"✓ Migrated profile picture for user {profile.user.id}"))
+except Exception as e:
+self.stdout.write(self.style.ERROR(f"✗ Failed profile picture {profile.user.id}: {e}"))
+self.stdout.write(self.style.SUCCESS('Cloudinary migration complete!'))
+
 === study/models.py ===
 import uuid
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+from django.conf import settings
+from cloudinary.models import CloudinaryField
 from trends.models import Subject, Topic, EducationLevel, SkillDomain
 from trends.constants import AccessLevel
 from .constants import ResourceType, UIDPrefix
-import os
-from PIL import Image, ImageDraw, ImageFont
-from io import BytesIO
-from django.core.files import File
-from django.core.exceptions import ValidationError
-from django.utils.text import slugify
-from django.conf import settings
-User = get_user_model()
+import cloudinary
+import cloudinary.uploader
+User = settings.AUTH_USER_MODEL
 class StudyResource(models.Model):
 id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 title = models.CharField(_('title'), max_length=200)
@@ -1298,9 +1685,10 @@ max_length=20,
 choices=ResourceType.CHOICES,
 default=ResourceType.TEXT
 )
-file = models.FileField(
-_('file'),
-upload_to='study_resources/',
+file = CloudinaryField(
+'file',
+resource_type='auto',
+folder='study_resources/',
 blank=True,
 null=True
 )
@@ -1333,11 +1721,16 @@ skill_domains = models.ManyToManyField(
 SkillDomain,
 blank=True,
 )
-thumbnail = models.ImageField(
-_('thumbnail'),
-upload_to='resource_thumbnails/',
+thumbnail = CloudinaryField(
+'thumbnail',
+folder='resource_thumbnails/',
 blank=True,
-null=True
+null=True,
+transformation=[
+{'width': 400, 'height': 300, 'crop': 'fill'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
 )
 transcript = models.TextField(
 _('transcript'),
@@ -1353,28 +1746,38 @@ return self.title
 def uid(self):
 return f"{UIDPrefix.RESOURCE}-{str(self.id)[:7]}"
 def get_duration_display(self):
-words = [word for word in self.title.split() if word]
-if not words:
-initials = "VD"
-elif len(words) == 1:
-initials = words[0][:2].upper()
-else:
-initials = words[0][0].upper() + words[-1][0].upper()
-img_size = (400, 300)
-background_color = (41, 128, 185)
-text_color = (255, 255, 255)
-img = Image.new('RGB', img_size, background_color)
-draw = ImageDraw.Draw(img)
+if not self.duration:
+return None
+minutes = self.duration // 60
+seconds = self.duration % 60
+return f"{minutes}:{seconds:02d}"
+def generate_thumbnail(self):
+if self.resource_type == ResourceType.VIDEO and self.file and not self.thumbnail:
 try:
-font_path = os.path.join(settings.BASE_DIR, 'static', 'fonts', 'Roboto-Bold.ttf')
-font = ImageFont.truetype(font_path, 120)
-except IOError:
-font = ImageFont.load_default()
-buffer = BytesIO()
-img.save(buffer, format='JPEG')
-buffer.seek(0)
-filename = f"{slugify(self.title)}-thumbnail.jpg"
-self.thumbnail.save(filename, File(buffer), save=False)
+public_id = self.file.public_id
+thumbnail_url = cloudinary.CloudinaryVideo(public_id).video_thumbnail(
+width=400,
+height=300,
+crop='fill',
+start_offset='2'
+)
+result = cloudinary.uploader.upload(
+thumbnail_url,
+folder='resource_thumbnails/',
+public_id=f"{public_id}_thumb",
+overwrite=True,
+transformation=[
+{'width': 400, 'height': 300, 'crop': 'fill'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
+self.thumbnail = result['public_id']
+return True
+except Exception as e:
+print(f"Error generating thumbnail: {e}")
+return False
+return False
 def clean(self):
 
 === study/urls.py ===
@@ -1498,19 +1901,28 @@ return JsonResponse({
 
 === templates/base.html ===
 {% load static %}
-<title>Spaces | {% block title %}Dashboard{% endblock %}</title>
+<title>Spaces | {% block title %}Academic Platform{% endblock %}</title>
 {% block extra_head %}{% endblock %}
 <a href="{% url 'dashboard' %}" class="flex items-center gap-2">
-<img src="https://ui-avatars.com/api/?name={{ user.username }}&background=1e293b&color=fff" class="rounded-full" alt="User">
-{% block content %}{% endblock %}
-<a href="{% url 'dashboard' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'dashboard' %}active-tab{% else %}text-slate-400{% endif %}">
-<a href="{% url 'exams:exam_set_list' %}" class="flex flex-col items-center transition {% if 'exams' in request.path %}active-tab{% else %}text-slate-400{% endif %}">
-{% if user.profile.role == 'setter' or user.is_staff %}
-<a href="{% url 'exams:exam_set_create' %}" class="w-14 h-14 gold-gradient rounded-full flex items-center justify-center shadow-lg border-4 border-white text-white transform hover:scale-110 transition active:scale-95">
+{% if user.is_authenticated %}
+<form action="{% url 'logout' %}" method="post" class="hidden md:block">
+{% csrf_token %}
 {% endif %}
-<a href="{% url 'trend_list' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'trend_list' %}active-tab{% else %}text-slate-400{% endif %}">
-<a href="{% url 'edit_profile' %}" class="flex flex-col items-center transition {% if request.resolver_match.url_name == 'edit_profile' %}active-tab{% else %}text-slate-400{% endif %}">
-<img src="https://ui-avatars.com/api/?name={{ user.username }}" alt="">
+{% block content %}{% endblock %}
+<a href="{% url 'dashboard' %}" class="nav-item flex flex-col items-center flex-1 {% if request.resolver_match.url_name == 'dashboard' %}active-tab{% else %}text-slate-400{% endif %}">
+<a href="{% url 'exams:exam_set_list' %}" class="nav-item flex flex-col items-center flex-1 {% if 'exams' in request.path %}active-tab{% else %}text-slate-400{% endif %}">
+{% if user.is_authenticated %}
+{% if user.profile.role == 'setter' or user.is_staff %}
+<a href="{% url 'exams:exam_set_create' %}" class="w-14 h-14 gold-gradient rounded-full flex items-center justify-center shadow-lg border-[6px] border-[#f8fafc] text-white transition hover:rotate-90">
+{% endif %}
+{% endif %}
+<a href="{% url 'trend_list' %}" class="nav-item flex flex-col items-center flex-1 {% if 'trends' in request.path %}active-tab{% else %}text-slate-400{% endif %}">
+{% if user.is_authenticated %}
+<form action="{% url 'logout' %}" method="post" class="flex-1 flex flex-col items-center">
+{% csrf_token %}
+{% else %}
+<a href="{% url 'login' %}" class="nav-item flex flex-col items-center flex-1 text-slate-400">
+{% endif %}
 
 === templates/exams/assessment_dashboard.html ===
 {% extends "base.html" %}
@@ -1539,276 +1951,293 @@ return JsonResponse({
 === templates/exams/exam_interface.html ===
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Taking Exam - Uganda eLearning{% endblock %}
+{% block title %}Taking Exam: {{ attempt.exam_set.title }} | Spaces{% endblock %}
 {% block extra_css %}
-width: {{ progress_percent }}%;
 {% endblock %}
 {% block content %}
-<div class="exam-title">{{ attempt.exam_set.title }}</div>
-<span id="time-remaining">{{ time_remaining_display }}</span>
+<h1 class="text-xl font-bold text-slate-800">{{ attempt.exam_set.title }}</h1>
+<p class="text-sm text-slate-500">Question {{ current_index|add:1 }} of {{ total_questions }}</p>
 {% if attempt.is_first_attempt %}
+<div id="timer" class="text-2xl font-mono font-bold {% if time_remaining_seconds < 300 %}timer-warning{% endif %}">
+{{ time_remaining_display }}
+{% else %}
+{{ time_elapsed_display }}
 {% endif %}
-<span id="current-page">{{ current_index|add:1 }}</span> / {{ total_questions }}
-<div class="question-number">Question {{ current_index|add:1 }} of {{ total_questions }}</div>
-{{ question.text|linebreaks }}
-<form method="post" id="answer-form" data-save-url="{% url 'exams:exam_interface' pk=attempt.id %}">
+<div class="h-full bg-blue-600 progress-bar" style="width: {{ progress_percent }}%;"></div>
+<span class="text-sm font-medium text-blue-600">Question {{ current_index|add:1 }}</span>
+<h2 class="text-xl font-semibold text-slate-800 mt-1">{{ question.text|linebreaks }}</h2>
+{% if question.question_type == 'MCQ' %}
+{% else %}
+<p class="text-sm text-slate-500 mt-2">Maximum length: {{ question.max_length }} characters</p>
+{% endif %}
+<form method="post" id="answer-form" action="{% url 'exams:exam_interface' pk=attempt.id %}">
 {% csrf_token %}
 <input type="hidden" name="question_id" value="{{ question.id }}">
 {% if question.question_type == 'MCQ' %}
 {% for choice in question.choices %}
-<label class="mcq-option {% if form.mcq_answer.value == choice.letter %}selected{% endif %}">
-<input type="radio" name="mcq_answer" value="{{ choice.letter }}"
-{% if form.mcq_answer.value == choice.letter %}checked{% endif %}
-data-question-id="{{ question.id }}">
-<span class="letter">{{ choice.letter }}.</span> {{ choice.text }}
+<label class="flex items-center p-4 border rounded-xl cursor-pointer transition {% if form.mcq_answer.value == choice.letter %}bg-blue-50 border-blue-300{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
+<input type="radio" name="mcq_answer" value="{{ choice.letter }}" class="mr-3"
+{% if form.mcq_answer.value == choice.letter %}checked{% endif %}>
+<span class="font-medium text-slate-700">{{ choice.letter }}.</span>
+<span class="ml-2 text-slate-600">{{ choice.text }}</span>
 {% endfor %}
 {% else %}
-{{ form.text_answer }}
+maxlength="{{ question.max_length }}"
+placeholder="Type your answer here...">{{ form.text_answer.value|default:'' }}</textarea>
+<span id="char-count">0</span>/{{ question.max_length }}
 {% endif %}
 {% if current_index > 0 %}
 {% else %}
 {% endif %}
 {% if current_index < total_questions|add:"-1" %}
 {% else %}
-{% if attempt.is_first_attempt %}
-{% else %}
-{% endif %}
 {% endif %}
 {% for i in question_range %}
-<div class="question-nav-btn {% if i == current_index %}active{% endif %}"
-data-index="{{ i }}" onclick="goToQuestion({{ i }})">
+<button onclick="goToQuestion({{ i }})"
+{% if i == current_index %}active
+{% elif i in answered_indices %}answered
+{% else %}bg-slate-100 text-slate-600 hover:bg-slate-200{% endif %}">
 {{ i|add:1 }}
 {% endfor %}
+<span class="font-medium">{{ answered_count }}</span> of {{ total_questions }} answered
+{% if unanswered_count > 0 %}
+<p class="text-xs text-amber-600 mt-1">{{ unanswered_count }} unanswered</p>
+{% endif %}
 {% if attempt.is_first_attempt %}
+{% endif %}
+You have answered {{ answered_count }} out of {{ total_questions }} questions.
 {% if unanswered_count > 0 %}
-You have {{ unanswered_count }} unanswered question(s).
+<span class="text-amber-600 font-medium">{{ unanswered_count }} questions are unanswered.</span>
 {% endif %}
-<form method="post" action="{% url 'exams:exam_submit' pk=attempt.id %}">
+<form method="post" action="{% url 'exams:exam_submit' pk=attempt.id %}" class="flex-1">
 {% csrf_token %}
-{% else %}
-{% if unanswered_count > 0 %}
-You have {{ unanswered_count }} unanswered question(s).
-{% endif %}
-<form method="post" action="{% url 'exams:exam_submit' pk=attempt.id %}">
-{% csrf_token %}
-{% endif %}
 {% endblock %}
 {% block extra_js %}
-let totalSeconds = {{ time_remaining_seconds }};
-const currentBtn = document.querySelector(`.question-nav-btn[data-index="{{ current_index }}"]`);
+const attemptId = "{{ attempt.id }}";
+{% if attempt.is_first_attempt %}
+{% else %}
+{% endif %}
+{% if attempt.is_first_attempt %}
+const startTime = {{ attempt.start_time.timestamp }};
+const durationMinutes = {{ attempt.exam_set.duration_minutes }};
+{% else %}
+const startTime = {{ attempt.start_time.timestamp }};
+{% endif %}
 form.action = "{% url 'exams:exam_submit' pk=attempt.id %}";
-csrfInput.value = '{{ csrf_token }}';
-if ({% if attempt.is_first_attempt %}true{% else %}false{% endif %}) {
+csrf.value = '{{ csrf_token }}';
+{% if question.question_type != 'MCQ' %}
+{% endif %}
 {% if attempt.is_first_attempt %}
 fetch("{% url 'exams:exam_interface' pk=attempt.id %}", {
-'X-CSRFToken': '{{ csrf_token }}'
-{% endif %}
-const currentBtn = document.querySelector(`.question-nav-btn[data-index="{{ current_index }}"]`);
-const currentBtn = document.querySelector(`.question-nav-btn[data-index="{{ current_index }}"]`);
-const questionId = "{{ question.id }}";
-{% if attempt.is_first_attempt %}
+'X-CSRFToken': '{{ csrf_token }}',
 {% endif %}
 {% endblock %}
 
 === templates/exams/exam_result.html ===
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Exam Result - Uganda eLearning{% endblock %}
-{% block extra_css %}
-{% endblock %}
+{% block title %}Exam Results | Spaces{% endblock %}
 {% block content %}
-<h1>Exam Results: {{ attempt.exam_set.title }}</h1>
-Completed on {{ attempt.end_time|date:"M d, Y H:i" }}
+<a href="{% url 'exams:exam_result_list' %}" class="inline-flex items-center text-sm text-slate-600 hover:text-slate-900">
+<h1 class="text-3xl font-bold">{{ attempt.exam_set.title }}</h1>
+<p class="text-slate-300 mt-2">Completed on {{ attempt.end_time|date:"F j, Y, g:i a" }}</p>
 {% if attempt.status == 'AUTO_SUBMITTED' %}
-{% else %}
 {% endif %}
-<div class="score-value">{{ attempt.final_score|floatformat:1 }}%</div>
-<div class="score-value correct-score">{{ correct_answers }}</div>
-<div class="score-value incorrect-score">{{ incorrect_answers }}</div>
-<div>{{ attempt.user.get_full_name }}</div>
-<div>{{ attempt.end_time|date:"M d, Y H:i" }}</div>
-<div>{{ attempt.exam_set.duration_minutes }} minutes</div>
+{{ attempt.get_status_display }}
+<div class="text-4xl font-bold">{{ attempt.final_score|floatformat:1 }}%</div>
+<div class="text-4xl font-bold text-green-400">{{ correct_answers }}</div>
+<div class="text-4xl font-bold text-red-400">{{ incorrect_answers }}</div>
+{{ attempt.user.get_full_name|default:attempt.user.username }}
+{{ attempt.exam_set.duration_minutes }} minutes
 {% if attempt.is_first_attempt %}
-{% else %}
 {% endif %}
+{% if answers %}
 {% for answer in answers %}
-<div class="question-number">Question {{ forloop.counter }}</div>
-{% if answer.is_correct %}status-correct{% else %}status-incorrect{% endif %}
-{% if not answer.is_correct and not answer.question.question_type == 'MCQ' and answer.attempt.status == 'GRADING_PENDING' %}status-pending{% endif %}">
+<div class="p-6 {% if answer.is_correct %}bg-green-50/30{% else %}bg-red-50/30{% endif %}">
 {% if answer.is_correct %}
 {% else %}
+{% endif %}
+<span class="text-sm font-medium text-slate-500">Q{{ forloop.counter }}</span>
+{% if answer.question.question_type == 'MCQ' %}bg-purple-100 text-purple-800
+{% else %}bg-emerald-100 text-emerald-800{% endif %}">
+{{ answer.question.get_question_type_display }}
+<span class="text-xs text-slate-500">{{ answer.question.points }} points</span>
+<p class="text-slate-800 font-medium">{{ answer.question.text }}</p>
 {% if answer.question.question_type == 'MCQ' %}
-{% else %}
-{% if answer.attempt.status == 'GRADING_PENDING' %}
-{% else %}
-{% endif %}
-{% endif %}
-{% endif %}
-{{ answer.question.text|linebreaks }}
-{% if answer.question.question_type == 'MCQ' %}
-<p>{{ answer.mcq_answer }}</p>
-{% else %}
-<p>{{ answer.text_answer|linebreaks }}</p>
-{% endif %}
-{% if answer.question.question_type == 'MCQ' %}
-<p>{{ answer.question.correct_choice }}</p>
-{% endif %}
-{% if answer.gradings.exists %}
-<p>{{ answer.gradings.first.feedback|default:"No feedback provided" }}</p>
-{% endif %}
-{% for correction in corrections %}
-{% if correction.question_id == answer.question.id %}
-<p>{{ correction.explanation }}</p>
+{% for choice in answer.question.choices %}
+{% if choice.letter == answer.mcq_answer %}
+<span class="font-mono mr-2">{{ choice.letter }}.</span> {{ choice.text }}
 {% endif %}
 {% endfor %}
-{% empty %}
-{% if attempt.status == 'AUTO_SUBMITTED' %}
+{% else %}
+<p class="text-sm whitespace-pre-wrap">{{ answer.text_answer }}</p>
+{% endif %}
+{% if not answer.is_correct and answer.question.question_type == 'MCQ' %}
+{% for choice in answer.question.choices %}
+{% if choice.letter == answer.question.correct_choice %}
+<span class="font-mono mr-2">{{ choice.letter }}.</span> {{ choice.text }}
 {% endif %}
 {% endfor %}
-<a href="{% url 'exams:exam_set_detail' pk=attempt.exam_set.id %}" class="btn btn-outline-primary mr-3">
-<a href="{% url 'exams:exam_attempt_start' pk=attempt.exam_set.id %}" class="btn btn-primary">
-{% endblock %}
-{% block extra_js %}
-const unansweredCount = {{ unanswered_count|default:0 }};
-{% if attempt.status == 'AUTO_SUBMITTED' %}
+{% endif %}
+{% if answer.question.question_type == 'TEXT' %}
+{% with grading=answer.gradings.first %}
+{% if grading %}
+<div class="mt-3 p-3 {% if grading.is_correct %}bg-green-50 border-green-100{% else %}bg-amber-50 border-amber-100{% endif %} rounded-xl border">
+<div class="text-xs {% if grading.is_correct %}text-green-600{% else %}text-amber-600{% endif %} mb-1">
+{% if grading.is_correct %}✓ Correct{% else %}✗ Incorrect{% endif %}
+{% if grading.feedback %}
+<p class="text-sm text-slate-700">{{ grading.feedback }}</p>
+{% endif %}
+{% endif %}
+{% endwith %}
+{% endif %}
+{% with correction=answer.question.corrections.first %}
+{% if correction %}
+<p class="text-sm text-slate-700">{{ correction.explanation }}</p>
+{% endif %}
+{% endwith %}
+{% endfor %}
+{% else %}
+{% endif %}
+<a href="{% url 'exams:exam_set_detail' attempt.exam_set.id %}"
+{% if not attempt.is_first_attempt %}
+<a href="{% url 'exams:exam_attempt_start' attempt.exam_set.id %}"
 {% endif %}
 {% endblock %}
 
 === templates/exams/exam_set_detail.html ===
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ exam_set.title }} - Uganda eLearning{% endblock %}
+{% block title %}{{ exam_set.title }} | Spaces{% endblock %}
 {% block content %}
-{{ exam_set.title }}
-<p class="text-gray-700 mb-4">{{ exam_set.description }}</p>
-Duration: {{ exam_set.duration_minutes }} minutes
-Questions: {{ exam_set.questions.count }}
-Created by: {{ exam_set.creator.username }}
-{% if user == exam_set.creator %}
-<a href="{% url 'exams:exam_set_update' pk=exam_set.id %}" class="btn btn-outline">
+<a href="{% url 'exams:exam_set_list' %}" class="inline-flex items-center text-sm text-slate-600 hover:text-slate-900">
+{% if exam_set.set_type == 'FREE' %}bg-green-500 text-white
+{% elif exam_set.set_type == 'PREMIUM' %}bg-blue-500 text-white
+{% else %}bg-yellow-500 text-white{% endif %}">
+{{ exam_set.get_set_type_display }}
+{% if exam_set.reward_eligible %}
+{% endif %}
+<h1 class="text-3xl md:text-4xl font-bold">{{ exam_set.title }}</h1>
+<p class="mt-3 text-blue-100 max-w-2xl">{{ exam_set.description }}</p>
+<div class="text-3xl font-bold">{{ exam_set.questions.count }}</div>
+<span class="text-sm">{{ exam_set.duration_minutes }} minutes</span>
+<span class="text-sm">Created by {{ exam_set.creator.username }}</span>
+{% if exam_set.set_type == 'PREMIUM' %}
+<span class="text-sm">{{ exam_set.credits_required }} credits required</span>
 {% endif %}
 {% if has_first_attempt %}
-<a href="{% url 'exams:exam_attempt_start' pk=exam_set.id %}" class="btn btn-primary">
+<a href="{% url 'exams:exam_attempt_start' exam_set.id %}"
 {% else %}
-<a href="{% url 'exams:exam_attempt_start' pk=exam_set.id %}" class="btn btn-primary">
-{% endif %}
-{% if exam_set.questions.count > 0 %}
-{% for question in exam_set.questions.all %}
-{{ forloop.counter }}
-{{ question.text|truncatechars:60 }}
-{% if question.question_type == 'MCQ' %}
-{% else %}
-{% endif %}
-{{ question.points }}
-<a href="{% url 'exams:edit_question' set_id=exam_set.id question_id=question.id %}" class="text-indigo-600 hover:text-indigo-900 mr-3">
-{% endfor %}
-{% else %}
+<a href="{% url 'exams:exam_attempt_start' exam_set.id %}"
 {% endif %}
 {% if user == exam_set.creator %}
-<a href="{% url 'exams:add_mcq_question' set_id=exam_set.id %}" class="btn btn-outline">
-<a href="{% url 'exams:add_text_question' set_id=exam_set.id %}" class="btn btn-outline">
+<a href="{% url 'exams:exam_set_update' exam_set.id %}"
+{% endif %}
+<h2 class="text-xl font-bold text-slate-800">Questions ({{ exam_set.questions.count }})</h2>
+{% if exam_set.questions.exists %}
+{% for question in exam_set.questions.all %}
+{{ forloop.counter }}
+{% if question.question_type == 'MCQ' %}bg-purple-100 text-purple-800
+{% else %}bg-emerald-100 text-emerald-800{% endif %}">
+{{ question.get_question_type_display }}
+<span class="text-xs text-slate-500">{{ question.points }} points</span>
+<p class="text-slate-800">{{ question.text|truncatechars:150 }}</p>
+{% if question.question_type == 'MCQ' and question.choices %}
+{% for choice in question.choices %}
+<span class="font-mono mr-2">{{ choice.letter }}.</span> {{ choice.text|truncatechars:30 }}
+{% endfor %}
+{% endif %}
+{% if user == exam_set.creator %}
+<a href="{% url 'exams:edit_question' set_id=exam_set.id question_id=question.id %}"
+{% endif %}
+{% endfor %}
+{% else %}
+{% if user == exam_set.creator %}
+<a href="{% url 'exams:add_mcq_question' exam_set.id %}" class="inline-flex items-center px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-semibold hover:bg-purple-700 transition">
+<a href="{% url 'exams:add_text_question' exam_set.id %}" class="inline-flex items-center px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-semibold hover:bg-emerald-700 transition">
+{% endif %}
+{% endif %}
+{% if user == exam_set.creator and exam_set.questions.exists %}
+<a href="{% url 'exams:add_mcq_question' exam_set.id %}" class="inline-flex items-center px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-semibold hover:bg-purple-700 transition">
+<a href="{% url 'exams:add_text_question' exam_set.id %}" class="inline-flex items-center px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-semibold hover:bg-emerald-700 transition">
 {% endif %}
 {% endblock %}
 
 === templates/exams/exam_set_form.html ===
 {% extends "base.html" %}
-{% load static %}
+{% load static crispy_forms_tags %}
 {% block title %}
-{% if object %}Edit Exam Set{% else %}Create Exam Set{% endif %} - Uganda eLearning
+{% if object %}Edit Exam Set{% else %}Create Exam Set{% endif %} | Spaces
 {% endblock %}
 {% block content %}
 {% if object %}Edit Exam Set{% else %}Create New Exam Set{% endif %}
-{% if form.errors %}
-{% for field, errors in form.errors.items %}
-{% for error in errors %}
-<li>{{ field|title }}: {{ error }}</li>
-{% endfor %}
-{% endfor %}
+{% if object %}
+{% else %}
 {% endif %}
 {% csrf_token %}
-<label for="{{ form.title.id_for_label }}">Title *</label>
-{{ form.title }}
-{% if form.title.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.title.errors.0 }}</div>
+{% if form.non_field_errors %}
+{{ form.non_field_errors }}
 {% endif %}
-<label for="{{ form.subject.id_for_label }}">Subject *</label>
-{{ form.subject }}
-{% if form.subject.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.subject.errors.0 }}</div>
-{% endif %}
-<label for="{{ form.description.id_for_label }}">Description *</label>
-{{ form.description }}
-{% if form.description.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.description.errors.0 }}</div>
-{% endif %}
-<label for="{{ form.topic.id_for_label }}">Topic (Optional)</label>
-{{ form.topic }}
-{% if form.topic.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.topic.errors.0 }}</div>
-{% endif %}
-<label for="{{ form.set_type.id_for_label }}">Exam Type *</label>
-{{ form.set_type }}
-{% if form.set_type.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.set_type.errors.0 }}</div>
-{% endif %}
-<label for="{{ form.credits_required.id_for_label }}">Credits Required</label>
-{{ form.credits_required }}
-{% if form.credits_required.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.credits_required.errors.0 }}</div>
-{% endif %}
-<label for="{{ form.duration_minutes.id_for_label }}">Duration (Minutes) *</label>
-{{ form.duration_minutes }}
-{% if form.duration_minutes.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.duration_minutes.errors.0 }}</div>
-{% endif %}
-{{ form.is_active }}
-<label for="{{ form.is_active.id_for_label }}" class="ml-2">Active</label>
-{% if form.is_active.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.is_active.errors.0 }}</div>
-{% endif %}
-{{ form.reward_eligible }}
-<label for="{{ form.reward_eligible.id_for_label }}" class="ml-2">Reward Eligible</label>
-{% if form.reward_eligible.errors %}
-<div class="text-red-500 text-sm mt-1">{{ form.reward_eligible.errors.0 }}</div>
-{% endif %}
-<a href="{% if object %}{% url 'exams:exam_set_detail' pk=object.pk %}{% else %}{% url 'exams:exam_set_list' %}{% endif %}"
-{% if object %}Update{% else %}Create{% endif %} Exam Set
-{% endblock %}
-{% block extra_js %}
-const examTypeSelect = document.getElementById('{{ form.set_type.id_for_label }}');
-const creditsField = document.getElementById('{{ form.credits_required.id_for_label }}');
-'{{ form.title.id_for_label }}',
-'{{ form.subject.id_for_label }}',
-'{{ form.description.id_for_label }}',
-'{{ form.set_type.id_for_label }}',
-'{{ form.duration_minutes.id_for_label }}'
-submitBtn.innerHTML = '{% if object %}Update{% else %}Create{% endif %} Exam Set';
+<label for="{{ form.title.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-1">
+{{ form.title|as_crispy_field }}
+<label for="{{ form.description.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-1">
+{{ form.description|as_crispy_field }}
+{{ form.subject|as_crispy_field }}
+{{ form.topic|as_crispy_field }}
+{{ form.set_type|as_crispy_field }}
+{{ form.credits_required|as_crispy_field }}
+{{ form.duration_minutes|as_crispy_field }}
+{{ form.is_active|as_crispy_field }}
+{{ form.reward_eligible|as_crispy_field }}
+<a href="{% if object %}{% url 'exams:exam_set_detail' object.pk %}{% else %}{% url 'exams:exam_set_list' %}{% endif %}"
+{% if object %}Update Exam Set{% else %}Create Exam Set{% endif %}
 {% endblock %}
 
 === templates/exams/exam_set_list.html ===
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Exam Sets - Uganda eLearning{% endblock %}
+{% block title %}Exam Sets | Spaces{% endblock %}
 {% block content %}
-{% if user.profile.role == 'setter' %}My Exam Sets{% else %}Available try Exams{% endif %}
+{% if user.profile.role == 'setter' %}My Exam Sets{% else %}Available Exams{% endif %}
 {% if user.profile.role == 'setter' %}
-<a href="{% url 'exams:exam_set_create' %}" class="btn btn-primary">
+{% else %}
 {% endif %}
+{% if user.profile.role == 'setter' %}
+<a href="{% url 'exams:exam_set_create' %}"
+{% endif %}
+<a href="?type=all" class="px-4 py-2 rounded-xl text-sm font-medium {% if not request.GET.type or request.GET.type == 'all' %}bg-blue-600 text-white{% else %}bg-slate-100 text-slate-700 hover:bg-slate-200{% endif %} transition">
+<a href="?type=FREE" class="px-4 py-2 rounded-xl text-sm font-medium {% if request.GET.type == 'FREE' %}bg-green-600 text-white{% else %}bg-slate-100 text-slate-700 hover:bg-slate-200{% endif %} transition">
+<a href="?type=PREMIUM" class="px-4 py-2 rounded-xl text-sm font-medium {% if request.GET.type == 'PREMIUM' %}bg-blue-600 text-white{% else %}bg-slate-100 text-slate-700 hover:bg-slate-200{% endif %} transition">
+<a href="?type=REWARD" class="px-4 py-2 rounded-xl text-sm font-medium {% if request.GET.type == 'REWARD' %}bg-yellow-600 text-white{% else %}bg-slate-100 text-slate-700 hover:bg-slate-200{% endif %} transition">
+{% if exam_sets %}
 {% for exam_set in exam_sets %}
-<h3 class="text-xl font-bold text-gray-900">{{ exam_set.title }}</h3>
 {% if exam_set.set_type == 'FREE' %}bg-green-100 text-green-800
 {% elif exam_set.set_type == 'PREMIUM' %}bg-blue-100 text-blue-800
 {% else %}bg-yellow-100 text-yellow-800{% endif %}">
 {{ exam_set.get_set_type_display }}
-<p class="text-gray-600 mb-4">{{ exam_set.description|truncatewords:20 }}</p>
+{% if exam_set.reward_eligible %}
+{% endif %}
+<h3 class="text-xl font-bold text-slate-800 mb-2">{{ exam_set.title }}</h3>
+<p class="text-slate-600 text-sm mb-4 line-clamp-2">{{ exam_set.description }}</p>
 {{ exam_set.duration_minutes }} min
 {{ exam_set.questions.count }} questions
-<a href="{% url 'exams:exam_set_detail' pk=exam_set.id %}"
-{% if user.profile.role == 'setter' %}
-<a href="{% url 'exams:exam_set_update' pk=exam_set.id %}"
+{% if exam_set.set_type == 'PREMIUM' %}
+{{ exam_set.credits_required }} credits
 {% endif %}
-{% empty %}
+<span class="text-xs text-slate-500">Created by {{ exam_set.creator.username }}</span>
+<a href="{% url 'exams:exam_set_detail' exam_set.id %}"
+{% if user.profile.role == 'setter' and exam_set.creator == user %}
+<a href="{% url 'exams:exam_set_update' exam_set.id %}"
+{% endif %}
 {% endfor %}
+{% else %}
+{% if user.profile.role == 'setter' %}
+{% else %}
+{% endif %}
+{% if user.profile.role == 'setter' %}
+<a href="{% url 'exams:exam_set_create' %}" class="inline-flex items-center px-6 py-3 bg-blue-600 text-white font-semibold rounded-xl shadow-md hover:bg-blue-700 transition">
+{% endif %}
+{% endif %}
 {% endblock %}
 
 === templates/exams/exam_submit.html ===
@@ -1860,62 +2289,97 @@ Participant: {{ attempt.user.username }}
 
 === templates/exams/mcq_question_form.html ===
 {% extends "base.html" %}
-{% load static %}
-{% block title %}{% if question %}Update MCQ Question{% else %}Add New MCQ Question{% endif %}{% endblock %}
-{% block extra_css %}
+{% load static crispy_forms_tags %}
+{% block title %}
+{% if question %}Update MCQ Question{% else %}Add MCQ Question{% endif %} | Spaces
 {% endblock %}
 {% block content %}
 {% if question %}Update MCQ Question{% else %}Add New MCQ Question{% endif %}
+Exam Set: <span class="font-semibold">{{ exam_set.title }}</span>
 {% csrf_token %}
-<label>{{ form.text.label }}</label>
-{{ form.text }}
-<label>{{ form.points.label }}</label>
-{{ form.points }}
-<label>{{ form.order.label }}</label>
-{{ form.order }}
-{% for choice in question.choices %}
-<div class="choice-letter">{{ choice.letter }}</div>
-<input type="text" class="choice-input" value="{{ choice.text }}"
-placeholder="Enter option text" data-letter="{{ choice.letter }}">
-{% endfor %}
 <input type="hidden" name="choices" id="id_choices" value='{{ form.choices.value|default:"[]" }}'>
-{{ form.correct_choice }}
-{% for choice in question.choices %}
-<div class="choice-preview-item {% if choice.letter == form.correct_choice.value %}correct{% endif %}">
-<span>{{ choice.letter }}. {{ choice.text }}</span>
-{% if choice.letter == form.correct_choice.value %}
+{{ form.text|as_crispy_field }}
+{{ form.points|as_crispy_field }}
+{{ form.order|as_crispy_field }}
+{% if form.choices.errors %}
+<p class="mt-1 text-sm text-red-600">{{ form.choices.errors.0 }}</p>
 {% endif %}
-{% endfor %}
-<a href="{% url 'exams:exam_set_detail' pk=exam_set.id %}" class="btn btn-outline">
+{{ form.correct_choice }}
+{% if form.correct_choice.errors %}
+<p class="mt-1 text-sm text-red-600">{{ form.correct_choice.errors.0 }}</p>
+{% endif %}
+<a href="{% url 'exams:exam_set_detail' exam_set.id %}"
 {% if question %}Update Question{% else %}Create Question{% endif %}
-{% endblock %}
-{% block extra_js %}
 {% endblock %}
 
 === templates/exams/question_form.html ===
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{% if object %}Update Question{% else %}Add Question{% endif %} - Uganda eLearning{% endblock %}
+{% block title %}{% if object %}Update Question{% else %}Add Question{% endif %} | Spaces{% endblock %}
 {% block content %}
 {% if object %}Update Question{% else %}Add New Question{% endif %}
+Exam Set: <span class="font-semibold">{{ exam_set.title }}</span>
 {% csrf_token %}
 {{ form.as_p }}
-{% if object %}Update{% else %}Create{% endif %} Question
-<a href="{% url 'exams:exam_set_detail' pk=exam_set.id %}" class="btn btn-outline ml-3">
+<a href="{% url 'exams:exam_set_detail' exam_set.id %}"
+{% if object %}Update Question{% else %}Create Question{% endif %}
 {% endblock %}
 
 === templates/exams/text_question_form.html ===
-{% extends "exams/question_form.html" %}
+{% extends "base.html" %}
+{% load static %}
+{% block title %}
+{% if question %}Update Text Question{% else %}Add Text Question{% endif %} | Spaces
+{% endblock %}
 {% block content %}
-{% if object %}Update Text Question{% else %}Add New Text Question{% endif %}
+{% if question %}Update Text Question{% else %}Add New Text Question{% endif %}
+<a href="{% url 'exams:exam_set_detail' exam_set.id %}" class="ml-2 text-blue-600 hover:underline font-medium">
+{{ exam_set.title }}
 {% csrf_token %}
-{{ form.text }}
-{{ form.points }}
-{{ form.order }}
-{{ form.reference_answer }}
-{{ form.max_length }}
-{% if object %}Update{% else %}Create{% endif %} Question
-<a href="{% url 'exams:exam_set_detail' pk=exam_set.id %}" class="btn btn-outline ml-3">
+<label for="{{ form.text.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+<textarea name="{{ form.text.name }}"
+id="{{ form.text.id_for_label }}"
+placeholder="Enter your question here...">{{ form.text.value|default:'' }}</textarea>
+{% if form.text.errors %}
+<p class="mt-2 text-sm text-red-600">{{ form.text.errors.0 }}</p>
+{% endif %}
+<label for="{{ form.points.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+<input type="number" name="{{ form.points.name }}"
+id="{{ form.points.id_for_label }}"
+value="{{ form.points.value|default:'1' }}"
+{% if form.points.errors %}
+<p class="mt-2 text-sm text-red-600">{{ form.points.errors.0 }}</p>
+{% endif %}
+<label for="{{ form.order.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+<input type="number" name="{{ form.order.name }}"
+id="{{ form.order.id_for_label }}"
+value="{{ form.order.value|default:'1' }}"
+{% if form.order.errors %}
+<p class="mt-2 text-sm text-red-600">{{ form.order.errors.0 }}</p>
+{% endif %}
+<label for="{{ form.reference_answer.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+<textarea name="{{ form.reference_answer.name }}"
+id="{{ form.reference_answer.id_for_label }}"
+placeholder="Provide a sample answer or grading rubric...">{{ form.reference_answer.value|default:'' }}</textarea>
+{% if form.reference_answer.errors %}
+<p class="mt-2 text-sm text-red-600">{{ form.reference_answer.errors.0 }}</p>
+{% endif %}
+<label for="{{ form.max_length.id_for_label }}" class="block text-sm font-medium text-slate-700 mb-2">
+<input type="number" name="{{ form.max_length.name }}"
+id="{{ form.max_length.id_for_label }}"
+value="{{ form.max_length.value|default:'500' }}"
+{% if form.max_length.errors %}
+<p class="mt-2 text-sm text-red-600">{{ form.max_length.errors.0 }}</p>
+{% endif %}
+{{ form.text.value|default:'Your question will appear here...' }}
+0 / <span id="preview-max-length">{{ form.max_length.value|default:'500' }}</span>
+{% if form.reference_answer.value %}
+{{ form.reference_answer.value|linebreaks }}
+{% endif %}
+<a href="{% url 'exams:exam_set_detail' exam_set.id %}"
+{% if question %}Update Question{% else %}Create Question{% endif %}
+const questionInput = document.getElementById('{{ form.text.id_for_label }}');
+const maxLengthInput = document.getElementById('{{ form.max_length.id_for_label }}');
 {% endblock %}
 
 === templates/index.html ===
@@ -2150,34 +2614,45 @@ poster="{{ resource.thumbnail.url }}"
 
 === templates/trend/admin_dashboard.html ===
 {% extends 'base.html' %}
+{% load static %}
+{% block title %}Admin Dashboard | Spaces{% endblock %}
 {% block content %}
-<a href="{% url 'content_review' %}" class="btn btn-warning">
-<a href="{% url 'admin_user_list' %}" class="btn btn-info">
-<h1 class="display-4">{{ user_stats.total_users }}</h1>
-<h1 class="display-4">{{ user_stats.verified_users }}</h1>
-<h3>{{ user_stats.new_today }}</h3>
-<h3>{{ user_stats.new_this_week }}</h3>
-<span class="badge bg-warning rounded-pill">{{ content_stats.pending_systems }}</span>
-<span class="badge bg-warning rounded-pill">{{ content_stats.pending_levels }}</span>
-<span class="badge bg-warning rounded-pill">{{ content_stats.pending_subjects }}</span>
-<span class="badge bg-warning rounded-pill">{{ content_stats.pending_trends }}</span>
+<p class="text-3xl font-bold">{{ user_stats.total_users|default:"0" }}</p>
+<span>Verified: {{ user_stats.verified_users|default:"0" }}</span>
+<span>New today: {{ user_stats.new_today|default:"0" }}</span>
+<p class="text-3xl font-bold">{{ content_stats.pending_total|default:"0" }}</p>
+<span class="bg-white/20 px-2 py-1 rounded-full text-xs">Systems: {{ content_stats.pending_systems|default:"0" }}</span>
+<span class="bg-white/20 px-2 py-1 rounded-full text-xs">Levels: {{ content_stats.pending_levels|default:"0" }}</span>
+<span class="bg-white/20 px-2 py-1 rounded-full text-xs">Subjects: {{ content_stats.pending_subjects|default:"0" }}</span>
+<span class="bg-white/20 px-2 py-1 rounded-full text-xs">Trends: {{ content_stats.pending_trends|default:"0" }}</span>
+<p class="text-3xl font-bold">{{ system_stats.active_systems|default:"0" }}</p>
+<span>Levels: {{ system_stats.active_levels|default:"0" }}</span>
+<span>Subjects: {{ system_stats.active_subjects|default:"0" }}</span>
+<p class="text-3xl font-bold">{{ recent_count|default:"0" }}</p>
+<span>New users (7d): {{ user_stats.new_this_week|default:"0" }}</span>
+<a href="{% url 'content_review' %}" class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 hover:shadow-md transition group">
+<a href="{% url 'admin_user_list' %}" class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 hover:shadow-md transition group">
+<a href="{% url 'system_metrics' %}" class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 hover:shadow-md transition group">
+<a href="{% url 'admin_user_list' %}" class="text-sm text-blue-600 hover:underline">View all</a>
 {% for user in recent_users %}
-<a href="{% url 'admin_user_detail' user.id %}" class="list-group-item list-group-item-action">
-<h5 class="mb-1">{{ user.username }}</h5>
-<small>{{ user.date_joined|timesince }} ago</small>
-<p class="mb-1">{{ user.email }}</p>
-<span class="badge {% if user.is_verified %}bg-success{% else %}bg-warning{% endif %}">
-{% if user.is_verified %}Verified{% else %}Pending{% endif %}
+<img src="https://ui-avatars.com/api/?name={{ user.username }}&background=3b82f6&color=fff&size=40"
+class="w-10 h-10 rounded-full" alt="{{ user.username }}">
+<p class="font-semibold text-slate-800">{{ user.get_full_name|default:user.username }}</p>
+<p class="text-sm text-slate-500">{{ user.email }}</p>
+{% if user.is_verified %}bg-green-100 text-green-800{% else %}bg-yellow-100 text-yellow-800{% endif %}">
+{{ user.is_verified|yesno:"Verified,Pending" }}
+<p class="text-xs text-slate-400 mt-1">{{ user.date_joined|timesince }} ago</p>
+{% empty %}
 {% endfor %}
+<a href="{% url 'content_review' %}" class="text-sm text-blue-600 hover:underline">Review all</a>
 {% for trend in recent_content %}
-<h5 class="mb-1">{{ trend.title }}</h5>
-<span class="badge bg-primary">{{ trend.get_space_type_display }}</span>
-<p class="mb-1">{{ trend.description|truncatechars:60 }}</p>
-By: {{ trend.creator.username }} |
-<span class="badge {% if trend.is_approved %}bg-success{% else %}bg-warning{% endif %}">
-{% if trend.is_approved %}Approved{% else %}Pending{% endif %}
+<p class="font-semibold text-slate-800">{{ trend.title }}</p>
+<p class="text-sm text-slate-500">{{ trend.description|truncatechars:60 }}</p>
+<p class="text-xs text-slate-400 mt-1">By {{ trend.creator.username }} • {{ trend.created_at|timesince }} ago</p>
+{% if trend.is_approved %}bg-green-100 text-green-800{% else %}bg-yellow-100 text-yellow-800{% endif %}">
+{{ trend.is_approved|yesno:"Approved,Pending" }}
+{% empty %}
 {% endfor %}
-<a href="{% url 'system_metrics' %}" class="btn btn-outline-primary">
 {% endblock %}
 
 === templates/trend/admin_user_detail.html ===
@@ -2233,54 +2708,51 @@ Created: {{ trend.created_at|date:"M d, Y" }} |
 
 === templates/trend/admin_user_list.html ===
 {% extends 'base.html' %}
+{% load static %}
+{% block title %}User Management | Spaces{% endblock %}
 {% block content %}
-<input type="text" name="q" class="form-control me-2" placeholder="Search users..." value="{{ request.GET.q }}">
-<span>User List ({{ users.count }})</span>
-<a href="{% url 'admin_dashboard' %}" class="btn btn-sm btn-light">
+Total: {{ users.count }}
+<input type="text" name="q" value="{{ request.GET.q }}"
 {% for user in users %}
-<a href="{% url 'admin_user_detail' user.id %}">
-{{ user.username }}
-<td>{{ user.email }}</td>
+<img src="https://ui-avatars.com/api/?name={{ user.username }}&background=3b82f6&color=fff&size=40"
+class="w-10 h-10 rounded-full" alt="{{ user.username }}">
+<p class="font-medium text-slate-800">{{ user.get_full_name|default:user.username }}</p>
+<p class="text-sm text-slate-500">{{ user.username }}</p>
+<td class="px-6 py-4 whitespace-nowrap text-sm text-slate-600">{{ user.email }}</td>
 {{ user.profile.get_role_display }}
-{% if user.is_verified %}
-{% else %}
+{% if user.is_verified %}bg-green-100 text-green-800{% else %}bg-yellow-100 text-yellow-800{% endif %}">
+{{ user.is_verified|yesno:"Verified,Pending" }}
+<td class="px-6 py-4 whitespace-nowrap text-sm text-slate-600">{{ user.date_joined|date:"M d, Y" }}</td>
+<a href="{% url 'admin_user_detail' user.id %}" class="text-blue-600 hover:text-blue-900 mr-3">View</a>
+{% if not user.is_verified %}
+<a href="#" onclick="verifyUser('{{ user.id }}')" class="text-green-600 hover:text-green-900">Verify</a>
 {% endif %}
-{% if user.is_staff %}
-{% endif %}
-<td>{{ user.date_joined|date:"M d, Y" }}</td>
-<a href="{% url 'admin_user_detail' user.id %}" class="btn btn-sm btn-primary">
 {% empty %}
 {% endfor %}
 {% if users.has_other_pages %}
 {% if users.has_previous %}
-<a class="page-link" href="?page={{ users.previous_page_number }}{% if request.GET.q %}&q={{ request.GET.q }}{% endif %}">
-{% else %}
+<a href="?page={{ users.previous_page_number }}{% if request.GET.q %}&q={{ request.GET.q }}{% endif %}"
 {% endif %}
-{% for i in users.paginator.page_range %}
-{% if users.number == i %}
-<span class="page-link">{{ i }}</span>
-{% else %}
-<a class="page-link" href="?page={{ i }}{% if request.GET.q %}&q={{ request.GET.q }}{% endif %}">{{ i }}</a>
-{% endif %}
-{% endfor %}
+<span class="px-4 py-2 bg-blue-600 text-white rounded-xl text-sm">{{ users.number }}</span>
 {% if users.has_next %}
-<a class="page-link" href="?page={{ users.next_page_number }}{% if request.GET.q %}&q={{ request.GET.q }}{% endif %}">
-{% else %}
+<a href="?page={{ users.next_page_number }}{% if request.GET.q %}&q={{ request.GET.q }}{% endif %}"
 {% endif %}
 {% endif %}
+'X-CSRFToken': '{{ csrf_token }}',
 {% endblock %}
 
 === templates/trend/content_review.html ===
 {% extends 'base.html' %}
+{% load static %}
+{% block title %}Content Review | Spaces{% endblock %}
 {% block content %}
-<a href="{% url 'admin_dashboard' %}" class="btn btn-outline-secondary">
-Systems ({{ pending.systems.count }})
-Levels ({{ pending.levels.count }})
-Subjects ({{ pending.subjects.count }})
-Topics ({{ pending.topics.count }})
-Skill Domains ({{ pending.domains.count }})
-Institutions ({{ pending.institutions.count }})
-Trends ({{ pending.trends.count }})
+<div class="text-2xl font-bold text-amber-600">{{ pending.systems.count }}</div>
+<div class="text-2xl font-bold text-amber-600">{{ pending.levels.count }}</div>
+<div class="text-2xl font-bold text-amber-600">{{ pending.subjects.count }}</div>
+<div class="text-2xl font-bold text-amber-600">{{ pending.topics.count }}</div>
+<div class="text-2xl font-bold text-amber-600">{{ pending.domains.count }}</div>
+<div class="text-2xl font-bold text-amber-600">{{ pending.institutions.count }}</div>
+<div class="text-2xl font-bold text-amber-600">{{ pending.trends.count }}</div>
 {% include 'trend/review_section.html' with items=pending.systems model='system' %}
 {% include 'trend/review_section.html' with items=pending.levels model='level' %}
 {% include 'trend/review_section.html' with items=pending.subjects model='subject' %}
@@ -2309,24 +2781,59 @@ Trends ({{ pending.trends.count }})
 
 === templates/trend/dashboard.html ===
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Dashboard | Spaces{% endblock %}
 {% block content %}
-Hello, <span class="text-blue-600">{{ user.username|title }}</span>.
-<a href="{% url 'exams:exam_set_list' %}" class="text-sm font-bold text-blue-600">View All</a>
+Welcome back, <span class="text-blue-600">{{ user.username|title }}</span>!
+<div class="text-3xl font-bold text-blue-600">{{ total_exams|default:"0" }}</div>
+<div class="text-3xl font-bold text-green-600">{{ study_resources_count|default:"0" }}</div>
+<div class="text-3xl font-bold text-purple-600">{{ trends_count|default:"0" }}</div>
+<div class="text-3xl font-bold text-amber-600">{{ user.credits|default:"0" }}</div>
+<span class="text-xs bg-blue-200 text-blue-800 px-2 py-1 rounded-full">{{ exam_sets_count|default:"0" }} available</span>
+<a href="{% url 'exams:exam_set_list' %}"
+{% if user.profile.role == 'setter' or user.is_staff %}
+<a href="{% url 'exams:exam_set_create' %}"
+<a href="{% url 'exams:grading_dashboard' %}"
+{% endif %}
+<span class="text-xs bg-emerald-200 text-emerald-800 px-2 py-1 rounded-full">{{ study_resources_count|default:"0" }} resources</span>
+<a href="{% url 'study:resource_list' %}"
+<a href="{% url 'study:resource_create' %}"
+<span class="text-xs bg-purple-200 text-purple-800 px-2 py-1 rounded-full">{{ trends_count|default:"0" }} active</span>
+<a href="{% url 'trend_list' %}"
+<a href="{% url 'create_trend' %}"
+{% if user.profile.role == 'setter' or user.is_staff %}
+<a href="{% url 'system_create' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+<a href="{% url 'create_level' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+<a href="{% url 'subject_create' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+<a href="{% url 'create_topic' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+<a href="{% url 'create_domain' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-amber-700 hover:bg-amber-700 hover:text-white transition text-center">
+<a href="{% url 'create_institution' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-rose-700 hover:bg-rose-700 hover:text-white transition text-center">
+<a href="{% url 'institution_switch' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-rose-700 hover:bg-rose-700 hover:text-white transition text-center">
+{% endif %}
+<a href="{% url 'edit_profile' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-700 hover:text-white transition text-center">
+{% if user.is_staff %}
+<a href="{% url 'admin_dashboard' %}" class="block w-full py-3 px-4 bg-white rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-700 hover:text-white transition text-center">
+{% endif %}
 {% if recent_attempts %}
 {% for attempt in recent_attempts %}
-<h4 class="font-bold text-slate-800">{{ attempt.exam_set.title }}</h4>
-<p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ attempt.get_status_display }}</p>
-<a href="{% url 'exams:exam_result' attempt.id %}" class="px-5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white transition">Review</a>
+<h4 class="font-semibold text-slate-800">{{ attempt.exam_set.title }}</h4>
+{{ attempt.end_time|date:"M d, Y H:i" }} •
+<span class="{% if attempt.status == 'GRADED' %}text-green-600{% else %}text-amber-600{% endif %}">
+{{ attempt.get_status_display }}
+<a href="{% url 'exams:exam_result' attempt.id %}"
 {% endfor %}
 {% else %}
-<a href="{% url 'exams:exam_set_list' %}" class="mt-4 inline-block px-6 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold shadow-lg shadow-blue-200">Browse Exams</a>
+<p class="text-slate-500 text-sm">No exam attempts yet. <a href="{% url 'exams:exam_set_list' %}" class="text-blue-600 hover:underline">Take your first exam!</a></p>
 {% endif %}
-{% if user.profile.role == 'setter' or user.is_staff %}
-<a href="{% url 'exams:exam_set_create' %}" class="flex items-center justify-between p-4 bg-white/10 rounded-2xl hover:bg-[#d4af37] hover:text-slate-900 transition group">
-<a href="{% url 'exams:grading_dashboard' %}" class="flex items-center justify-between p-4 bg-white/10 rounded-2xl hover:bg-white/20 transition">
+{% if recent_resources %}
+{% for resource in recent_resources %}
+<h4 class="font-semibold text-slate-800">{{ resource.title }}</h4>
+{{ resource.resource_type|title }} • {{ resource.created_at|date:"M d, Y" }}
+<a href="{% url 'study:resource_detail' resource.id %}"
+{% endfor %}
+{% else %}
+<p class="text-slate-500 text-sm">No study resources yet. <a href="{% url 'study:resource_create' %}" class="text-blue-600 hover:underline">Create your first resource!</a></p>
 {% endif %}
-<a href="{% url 'trend_list' %}" class="block w-full py-3 bg-white text-blue-700 text-center rounded-2xl font-bold text-xs">View Insights</a>
 {% endblock %}
 
 === templates/trend/edit_profile.html ===
@@ -2364,14 +2871,19 @@ const url = "{% url 'ajax_load_years' %}";
 
 === templates/trend/education_level_form.html ===
 {% extends 'base.html' %}
-{% load crispy_forms_tags %}
+{% load static crispy_forms_tags %}
+{% block title %}
+{% if object %}Edit Education Level{% else %}Create Education Level{% endif %} | Spaces
+{% endblock %}
 {% block content %}
-{% if object %}Update Education Level{% else %}Create New Education Level{% endif %}
+{% if object %}Edit Education Level{% else %}Create New Education Level{% endif %}
+{% if object %}
+{% else %}
+{% endif %}
 {% csrf_token %}
 {{ form|crispy }}
-<a href="{% url 'dashboard' %}" class="btn btn-secondary">
+<a href="{% url 'dashboard' %}"
 {% if object %}Update Level{% else %}Create Level{% endif %}
-const url = "{% url 'create_level' %}";
 {% endblock %}
 
 === templates/trend/institute_settings.html ===
@@ -2566,6 +3078,7 @@ Subdomain: {{ institution.subdomain }}
 {% endblock %}
 
 === templates/trend/review_section.html ===
+{% load static %}
 {% if items %}
 {% for item in items %}
 {% if model == 'system' %}{{ item.name }}
@@ -2576,40 +3089,41 @@ Subdomain: {{ institution.subdomain }}
 {% elif model == 'institution' %}{{ item.name }}
 {% elif model == 'trend' %}{{ item.title }}
 {% endif %}
-Created: {{ item.created_at|date:"M d, Y" }}
-{% if model == 'system' %}{{ item.description|truncatechars:100 }}
-{% elif model == 'level' %}{{ item.system.description|truncatechars:100 }}
-{% elif model == 'subject' %}{{ item.description|truncatechars:100 }}
-{% elif model == 'topic' %}{{ item.description|truncatechars:100 }}
-{% elif model == 'domain' %}{{ item.description|truncatechars:100 }}
-{% elif model == 'institution' %}{{ item.description|truncatechars:100 }}
-{% elif model == 'trend' %}{{ item.description|truncatechars:100 }}
-{% endif %}
-<a href="{% url 'admin_user_detail' item.created_by.id %}">
+{{ item.description|truncatechars:100 }}
+<span>Created: {{ item.created_at|date:"M d, Y" }}</span>
+<a href="{% url 'admin_user_detail' item.created_by.id %}" class="text-blue-600 hover:underline">
 {{ item.created_by.username }}
-<a href="{% url 'approve_item' model item.id %}" class="btn btn-sm btn-success">
-<a href="{% url 'reject_item' model item.id %}" class="btn btn-sm btn-danger"
+<a href="{% url 'approve_item' model item.id %}"
+<a href="{% url 'reject_item' model item.id %}"
 {% endfor %}
 {% else %}
-<h4 class="mt-3">No pending {{ model }}s</h4>
-<p>All {{ model }}s have been approved</p>
+<h3 class="mt-4 text-lg font-medium text-slate-900">No pending {{ model }}s</h3>
+<p class="mt-1 text-slate-500">All {{ model }}s have been approved.</p>
 {% endif %}
 
 === templates/trend/skill_domain_form.html ===
 {% extends 'base.html' %}
-{% load crispy_forms_tags %}
+{% load static crispy_forms_tags %}
+{% block title %}
+{% if object %}Edit Skill Domain{% else %}Create Skill Domain{% endif %} | Spaces
+{% endblock %}
 {% block content %}
-{% if object %}Update Skill Domain{% else %}Create New Skill Domain{% endif %}
+{% if object %}Edit Skill Domain{% else %}Create New Skill Domain{% endif %}
+{% if object %}
+{% else %}
+{% endif %}
 {% csrf_token %}
 {{ form|crispy }}
-<a href="{% url 'dashboard' %}" class="btn btn-secondary">
+<a href="{% url 'dashboard' %}"
 {% if object %}Update Domain{% else %}Create Domain{% endif %}
+{% if not object and skill_domains %}
 {% for domain in skill_domains %}
-<h5 class="card-title">{{ domain.name }}</h5>
-<p class="card-text">{{ domain.description|truncatechars:100 }}</p>
-{{ domain.subdomains.count }} subdomains
+<h3 class="font-semibold text-slate-800">{{ domain.name }}</h3>
+<p class="text-sm text-slate-500">{{ domain.description|truncatechars:120 }}</p>
+<p class="text-xs text-slate-400 mt-1">{{ domain.subdomains.count }} subdomains</p>
 {% empty %}
 {% endfor %}
+{% endif %}
 {% endblock %}
 
 === templates/trend/space_form.html ===
@@ -2661,31 +3175,36 @@ Created: {{ item.created_at|date:"M d, Y" }}
 
 === templates/trend/subject_form.html ===
 {% extends 'base.html' %}
-{% load crispy_forms_tags %}
+{% load static crispy_forms_tags %}
+{% block title %}
+{% if object %}Edit Subject{% else %}Create Subject{% endif %} | Spaces
+{% endblock %}
 {% block content %}
-{% if object %}Update Subject{% else %}Create New Subject{% endif %}
+{% if object %}Edit Subject{% else %}Create New Subject{% endif %}
+{% if object %}
+{% else %}
+{% endif %}
 {% csrf_token %}
 {{ form|crispy }}
-<a href="{% url 'dashboard' %}" class="btn btn-secondary">
+<a href="{% url 'dashboard' %}"
 {% if object %}Update Subject{% else %}Create Subject{% endif %}
 {% endblock %}
 
 === templates/trend/system_form.html ===
 {% extends 'base.html' %}
-{% load crispy_forms_tags %}
+{% load static crispy_forms_tags %}
+{% block title %}
+{% if object %}Edit Educational System{% else %}Create Educational System{% endif %} | Spaces
+{% endblock %}
 {% block content %}
-{% if object %}Update Educational System{% else %}Create New Educational System{% endif %}
+{% if object %}Edit Educational System{% else %}Create New Educational System{% endif %}
+{% if object %}
+{% else %}
+{% endif %}
 {% csrf_token %}
 {{ form|crispy }}
-<a href="{% url 'dashboard' %}" class="btn btn-secondary">
+<a href="{% url 'dashboard' %}"
 {% if object %}Update System{% else %}Create System{% endif %}
-{% for system in educational_systems %}
-<h5 class="mb-1">{{ system.name }}</h5>
-<small>{{ system.get_system_type_display }}</small>
-<p class="mb-1">{{ system.description|truncatechars:100 }}</p>
-<small>Created by: {{ system.created_by.username }}</small>
-{% empty %}
-{% endfor %}
 {% endblock %}
 
 === templates/trend/system_metrics.html ===
@@ -2712,12 +3231,18 @@ data: {{ trend_type_counts|safe }},
 
 === templates/trend/topic_form.html ===
 {% extends 'base.html' %}
-{% load crispy_forms_tags %}
+{% load static crispy_forms_tags %}
+{% block title %}
+{% if object %}Edit Topic{% else %}Create Topic{% endif %} | Spaces
+{% endblock %}
 {% block content %}
-{% if object %}Update Topic{% else %}Create New Topic{% endif %}
+{% if object %}Edit Topic{% else %}Create New Topic{% endif %}
+{% if object %}
+{% else %}
+{% endif %}
 {% csrf_token %}
 {{ form|crispy }}
-<a href="{% url 'dashboard' %}" class="btn btn-secondary">
+<a href="{% url 'dashboard' %}"
 {% if object %}Update Topic{% else %}Create Topic{% endif %}
 {% endblock %}
 
@@ -2836,6 +3361,78 @@ onclick="confirmRemove('{{ profile.user.username }}', '{{ profile.user.id }}')">
 <option value="{{ year.id }}" {% if form.academic_year.value == year.id %}selected{% endif %}>
 {{ year.name }}
 {% endfor %}
+
+=== test_grading.py ===
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from exams.services.grading_service import StrictGradingService
+def print_result(teacher, student, result):
+print("🧪 TESTING STRICT GRADING SERVICE")
+print("="*60)
+grader = StrictGradingService(keyword_threshold=90, grammar_penalty=15)
+print("\n📝 TEST CASE 1: Perfect Match")
+teacher = "The mitochondria is the powerhouse of the cell. It produces ATP through cellular respiration."
+student = "The mitochondria is the powerhouse of the cell. It produces ATP through cellular respiration."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 2: Minor Variation (Should pass)")
+teacher = "The mitochondria is the powerhouse of the cell. It produces ATP through cellular respiration."
+student = "Mitochondria are the powerhouse of the cell. They produce ATP through cellular respiration."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 3: Missing Keywords (Should fail)")
+teacher = "The mitochondria is the powerhouse of the cell. It produces ATP through cellular respiration."
+student = "Mitochondria are important for energy production in cells."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 4: Spelling Mistakes")
+teacher = "The mitochondria is the powerhouse of the cell. It produces ATP through cellular respiration."
+student = "The mitocondria is the powerhous of the cell. It produces ATP thru cellular respiration."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 5: Wrong Tense/Grammar")
+teacher = "The mitochondria is the powerhouse of the cell. It produces ATP through cellular respiration."
+student = "The mitochondria was the powerhouse of the cell. It produced ATP through cellular respiration."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 6: Partial Answer")
+teacher = "The mitochondria is the powerhouse of the cell. It produces ATP through cellular respiration."
+student = "Mitochondria produce ATP."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 7: Empty Answer")
+teacher = "The mitochondria is the powerhouse of the cell."
+student = ""
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 8: Biology - Cell Theory")
+teacher = "The cell theory states that all living things are composed of cells, cells are the basic units of life, and all cells come from pre-existing cells."
+student = "Cell theory says that all organisms are made of cells, cells are the basic unit of life, and new cells arise from existing cells."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 9: History - World War II")
+teacher = "World War II began in 1939 when Germany invaded Poland. It ended in 1945 with the surrender of Germany and Japan."
+student = "WW2 started in 1939 with Germany's invasion of Poland and finished in 1945 when Germany and Japan surrendered."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 10: Math - Pythagorean Theorem")
+teacher = "The Pythagorean theorem states that in a right triangle, the square of the hypotenuse equals the sum of squares of the other two sides."
+student = "In a right triangle, a² + b² = c² where c is the hypotenuse."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 11: Extra Words Allowed (Should pass)")
+teacher = "Water boils at 100 degrees Celsius at sea level."
+student = "At sea level, pure water reaches its boiling point at exactly 100 degrees Celsius. This is a fundamental property of water."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+print("\n📝 TEST CASE 12: Good Keywords, Poor Grammar")
+teacher = "Photosynthesis converts sunlight into chemical energy in plants."
+student = "Photosynthesis convert sunlight to chemical energy in plant. It happen in chloroplast."
+result = grader.grade_answer(teacher, student)
+print_result(teacher, student, result)
+if __name__ == "__main__":
+main()
 
 === trends/constants.py ===
 class AccessLevel:
@@ -3376,11 +3973,12 @@ return response
 import uuid
 from django.db import models
 from django.utils.translation import gettext_lazy as _
-from django.core.exceptions import ValidationError
 from django_countries.fields import CountryField
+from django.conf import settings
+from cloudinary.models import CloudinaryField
 from .constants import *
 from django.db.models import Q
-import re
+from django.utils import timezone
 class UUIDMixin(models.Model):
 id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 abstract = True
@@ -3391,7 +3989,6 @@ credits = models.PositiveIntegerField(default=0)
 def uid(self):
 return f"usr-{str(self.id)[:7]}"
 def save(self, *args, **kwargs):
-created = not self.pk
 super().save(*args, **kwargs)
 if self.is_superuser and not self.is_verified:
 self.is_verified = True
@@ -3416,7 +4013,7 @@ created_at = models.DateTimeField(_('created at'), auto_now_add=True)
 return self.name
 @property
 def uid(self):
-return f"cur-{str(self.id)[:7]}"
+return f"sys-{str(self.id)[:7]}"
 class Institution(UUIDMixin, models.Model):
 name = models.CharField(_('name'), max_length=200)
 institution_type = models.CharField(
@@ -3441,8 +4038,28 @@ User,
 on_delete=models.CASCADE,
 related_name='administered_institutions'
 )
-logo = models.ImageField(upload_to='institution_logos/', null=True, blank=True)
-banner = models.ImageField(upload_to='institution_banners/', null=True, blank=True)
+logo = CloudinaryField(
+'logo',
+folder='institution_logos/',
+null=True,
+blank=True,
+transformation=[
+{'width': 200, 'height': 200, 'crop': 'fill', 'gravity': 'auto'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
+banner = CloudinaryField(
+'banner',
+folder='institution_banners/',
+null=True,
+blank=True,
+transformation=[
+{'width': 1200, 'height': 300, 'crop': 'fill'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
 primary_color = models.CharField(max_length=7, default='
 secondary_color = models.CharField(max_length=7, default='
 allow_user_registration = models.BooleanField(_('allow user registration'), default=True)
@@ -3450,7 +4067,7 @@ require_domain_email = models.BooleanField(_('require domain email'), default=Fa
 allowed_email_domains = models.CharField(_('allowed email domains'), max_length=500, blank=True)
 user_limit = models.PositiveIntegerField(_('user limit'), default=100)
 storage_quota_mb = models.PositiveIntegerField(_('storage quota (MB)'), default=1024)
-created_at = models.DateTimeField(_('created at'), auto_now_add=True,null=True)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True, null=True)
 updated_at = models.DateTimeField(_('updated at'), auto_now=True)
 expiry_date = models.DateField(_('expiry date'), null=True, blank=True)
 constraints = [
@@ -3466,7 +4083,138 @@ condition=Q(custom_domain__isnull=False)
 )
 ]
 return f"{self.name} ({self.get_institution_type_display()})"
-def get_railway_domain(self):
+@property
+def uid(self):
+return f"inst-{str(self.id)[:7]}"
+class EducationLevel(UUIDMixin, models.Model):
+system = models.ForeignKey(
+EducationalSystem,
+on_delete=models.CASCADE,
+related_name='levels',
+null=True,
+blank=True
+)
+institution_level = models.ForeignKey(
+Institution,
+on_delete=models.CASCADE,
+related_name='levels',
+null=True,
+blank=True
+)
+level_type = models.CharField(
+_('level type'),
+max_length=20,
+choices=LevelType.CHOICES,
+default=LevelType.GRADE
+)
+name = models.CharField(_('name'), max_length=100)
+order = models.PositiveSmallIntegerField(_('order'), default=1)
+parent = models.ForeignKey(
+'self',
+on_delete=models.SET_NULL,
+null=True,
+blank=True,
+related_name='children'
+)
+created_by = models.ForeignKey(
+User,
+on_delete=models.SET_NULL,
+null=True,
+related_name='created_levels'
+)
+is_approved = models.BooleanField(_('approved'), default=False)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True,null=True)
+return f"{self.name} ({self.get_level_type_display()})"
+@property
+def uid(self):
+return f"lev-{str(self.id)[:7]}"
+class Subject(UUIDMixin, models.Model):
+education_level = models.ForeignKey(
+EducationLevel,
+on_delete=models.CASCADE,
+related_name='subjects',
+null=True,
+blank=True
+)
+institution = models.ForeignKey(
+Institution,
+on_delete=models.CASCADE,
+related_name='subjects',
+null=True,
+blank=True
+)
+name = models.CharField(_('name'), max_length=100)
+description = models.TextField(_('description'), blank=True)
+order = models.PositiveSmallIntegerField(_('order'), default=1)
+created_by = models.ForeignKey(
+User,
+on_delete=models.SET_NULL,
+null=True,
+related_name='created_subjects'
+)
+is_approved = models.BooleanField(_('approved'), default=False)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True,null=True)
+return self.name
+@property
+def uid(self):
+return f"sub-{str(self.id)[:7]}"
+class Topic(UUIDMixin, models.Model):
+subject = models.ForeignKey(
+Subject,
+on_delete=models.CASCADE,
+related_name='topics'
+)
+name = models.CharField(_('name'), max_length=100)
+description = models.TextField(_('description'), blank=True)
+order = models.PositiveSmallIntegerField(_('order'), default=1)
+created_by = models.ForeignKey(
+User,
+on_delete=models.SET_NULL,
+null=True,
+related_name='created_topics'
+)
+is_approved = models.BooleanField(_('approved'), default=False)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True,null=True)
+return self.name
+@property
+def uid(self):
+return f"top-{str(self.id)[:7]}"
+class SkillDomain(UUIDMixin, models.Model):
+name = models.CharField(_('domain name'), max_length=100, unique=True)
+description = models.TextField(_('description'), blank=True)
+created_by = models.ForeignKey(
+User,
+on_delete=models.SET_NULL,
+null=True,
+related_name='created_domains'
+)
+is_approved = models.BooleanField(_('approved'), default=False)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+return self.name
+@property
+def uid(self):
+return f"dom-{str(self.id)[:7]}"
+class SkillSubdomain(UUIDMixin, models.Model):
+domain = models.ForeignKey(
+SkillDomain,
+on_delete=models.CASCADE,
+related_name='subdomains'
+)
+name = models.CharField(_('name'), max_length=100)
+description = models.TextField(_('description'), blank=True)
+created_by = models.ForeignKey(
+User,
+on_delete=models.SET_NULL,
+null=True,
+related_name='created_subdomains'
+)
+is_approved = models.BooleanField(_('approved'), default=False)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True,null=True)
+return f"{self.domain.name} - {self.name}"
+@property
+def uid(self):
+return f"subdom-{str(self.id)[:7]}"
+class Program(UUIDMixin, models.Model):
 institution = models.ForeignKey(
 Institution,
 on_delete=models.CASCADE,
@@ -3485,7 +4233,23 @@ related_name='created_programs'
 )
 is_approved = models.BooleanField(_('approved'), default=False)
 return self.name
+@property
+def uid(self):
+return f"prog-{str(self.id)[:7]}"
 class Year(UUIDMixin, models.Model):
+program = models.ForeignKey(
+Program,
+on_delete=models.CASCADE,
+related_name='years'
+)
+name = models.CharField(_('year name'), max_length=100)
+order = models.PositiveSmallIntegerField(_('order'), default=1)
+unique_together = [('program', 'name')]
+return f"{self.program.name} - {self.name}"
+@property
+def uid(self):
+return f"yr-{str(self.id)[:7]}"
+class Semester(UUIDMixin, models.Model):
 year = models.ForeignKey(
 Year,
 on_delete=models.CASCADE,
@@ -3497,6 +4261,214 @@ start_date = models.DateField(null=True, blank=True)
 end_date = models.DateField(null=True, blank=True)
 unique_together = [('year', 'name')]
 return f"{self.year} - {self.name}"
+@property
+def uid(self):
+return f"sem-{str(self.id)[:7]}"
+class Profile(UUIDMixin, models.Model):
+user = models.OneToOneField(
+User,
+on_delete=models.CASCADE,
+related_name='profile'
+)
+role = models.CharField(
+_('role'),
+max_length=20,
+choices=UserRole.CHOICES,
+default=UserRole.PARTICIPANT
+)
+global_role = models.CharField(
+_('global role'),
+max_length=20,
+choices=UserRole.CHOICES,
+default=UserRole.PARTICIPANT
+)
+institution_role = models.CharField(
+_('institution role'),
+max_length=20,
+choices=UserRole.CHOICES,
+default=UserRole.PARTICIPANT
+)
+institution = models.ForeignKey(
+Institution,
+on_delete=models.SET_NULL,
+null=True,
+blank=True,
+related_name='members'
+)
+bio = models.TextField(_('bio'), blank=True)
+profile_picture = CloudinaryField(
+'profile_picture',
+folder='profile_pictures/',
+null=True,
+blank=True,
+transformation=[
+{'width': 300, 'height': 300, 'crop': 'fill', 'gravity': 'face'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
+date_of_birth = models.DateField(_('date of birth'), null=True, blank=True)
+phone = models.CharField(_('phone'), max_length=20, blank=True)
+address = models.TextField(_('address'), blank=True)
+city = models.CharField(_('city'), max_length=100, blank=True)
+country = CountryField(blank=True)
+website = models.URLField(_('website'), blank=True)
+institution_name = models.CharField(_('institution name'), max_length=200, blank=True)
+institution_logo = CloudinaryField(
+'institution_logo',
+folder='institution_logos/',
+null=True,
+blank=True,
+transformation=[
+{'width': 200, 'height': 200, 'crop': 'fill', 'gravity': 'auto'},
+{'quality': 'auto'},
+{'fetch_format': 'auto'}
+]
+)
+institution_description = models.TextField(_('institution description'), blank=True)
+education_system = models.ForeignKey(
+EducationalSystem,
+on_delete=models.SET_NULL,
+null=True,
+blank=True
+)
+education_level = models.ForeignKey(
+EducationLevel,
+on_delete=models.SET_NULL,
+null=True,
+blank=True
+)
+program = models.ForeignKey(
+Program,
+on_delete=models.SET_NULL,
+null=True,
+blank=True
+)
+academic_year = models.ForeignKey(
+Year,
+on_delete=models.SET_NULL,
+null=True,
+blank=True
+)
+return f"{self.user.username}'s profile"
+@property
+def uid(self):
+return f"prof-{str(self.id)[:7]}"
+class Space(UUIDMixin, models.Model):
+name = models.CharField(_('name'), max_length=200)
+space_type = models.CharField(
+_('space type'),
+max_length=20,
+choices=SpaceType.CHOICES,
+default=SpaceType.STUDY
+)
+description = models.TextField(_('description'), blank=True)
+institution = models.ForeignKey(
+Institution,
+on_delete=models.CASCADE,
+related_name='spaces',
+null=True,
+blank=True
+)
+created_by = models.ForeignKey(
+User,
+on_delete=models.SET_NULL,
+null=True,
+related_name='created_spaces'
+)
+building = models.CharField(_('building'), max_length=100, blank=True)
+capacity = models.PositiveIntegerField(_('capacity'), default=1)
+meeting_link = models.URLField(_('meeting link'), blank=True)
+access_code = models.CharField(_('access code'), max_length=50, blank=True)
+available_from = models.TimeField(_('available from'), null=True, blank=True)
+available_to = models.TimeField(_('available to'), null=True, blank=True)
+supervisors = models.ManyToManyField(
+User,
+related_name='supervised_spaces',
+blank=True
+)
+tags = models.CharField(_('tags'), max_length=500, blank=True)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+is_active = models.BooleanField(_('active'), default=True)
+return self.name
+@property
+def uid(self):
+return f"spc-{str(self.id)[:7]}"
+class Trend(UUIDMixin, models.Model):
+title = models.CharField(_('title'), max_length=200)
+description = models.TextField(_('description'), blank=True)
+trend_type = models.CharField(
+_('trend type'),
+max_length=20,
+choices=TrendType.CHOICES,
+default=TrendType.CLASS_SCHEDULE
+)
+organizer = models.ForeignKey(
+User,
+on_delete=models.CASCADE,
+related_name='organized_trends',
+null=True
+)
+institution = models.ForeignKey(
+Institution,
+on_delete=models.CASCADE,
+related_name='trends',
+null=True,
+blank=True
+)
+space = models.ForeignKey(
+Space,
+on_delete=models.SET_NULL,
+null=True,
+blank=True,
+related_name='trends'
+)
+start_time = models.DateTimeField(_('start time'))
+end_time = models.DateTimeField(_('end time'),null=True)
+is_recurring = models.BooleanField(_('is recurring'), default=False)
+recurrence_pattern = models.CharField(_('recurrence pattern'), max_length=100, blank=True)
+access_level = models.CharField(
+_('access level'),
+max_length=20,
+choices=AccessLevel.ACCESS_LEVEL_CHOICES,
+default=AccessLevel.PUBLIC
+)
+is_approved = models.BooleanField(_('approved'), default=False)
+is_active = models.BooleanField(_('active'), default=True)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+updated_at = models.DateTimeField(_('updated at'), auto_now=True)
+return self.title
+@property
+def is_ongoing(self):
+now = timezone.now()
+return self.start_time <= now <= self.end_time
+@property
+def uid(self):
+return f"trnd-{str(self.id)[:7]}"
+class ResourceCategory(UUIDMixin, models.Model):
+name = models.CharField(_('name'), max_length=100)
+description = models.TextField(_('description'), blank=True)
+return self.name
+@property
+def uid(self):
+return f"cat-{str(self.id)[:7]}"
+class ResourceBookmark(UUIDMixin, models.Model):
+user = models.ForeignKey(
+User,
+on_delete=models.CASCADE,
+related_name='trend_bookmarks'
+)
+resource = models.ForeignKey(
+'study.StudyResource',
+on_delete=models.CASCADE,
+related_name='trend_bookmarks'
+)
+created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+unique_together = [('user', 'resource')]
+return f"{self.user.username} bookmarked {self.resource.title}"
+@property
+def uid(self):
+return f"bmk-{str(self.id)[:7]}"
 
 === trends/signals.py ===
 from django.db.models.signals import post_save
@@ -3572,6 +4544,9 @@ from datetime import timedelta
 from django.core.mail import send_mail
 from django.conf import settings
 from .forms import InstitutionRegistrationForm
+from exams.models import ExamAttempt, ExamSet
+from study.models import StudyResource
+from django.db.models import Q
 @staff_member_required
 def system_metrics(request):
 today = timezone.now().date()
@@ -3749,11 +4724,24 @@ return render(request, 'trend/edit_profile.html', {'form': form})
 @login_required
 def dashboard_view(request):
 profile = request.user.profile
-trends = Trend.objects.filter(is_approved=True)
-return render(request, 'trend/dashboard.html', {
-'trends': trends,
-'profile': profile
-})
+context = {
+'profile': profile,
+'total_exams': ExamAttempt.objects.filter(user=request.user).count(),
+'exam_sets_count': ExamSet.objects.filter(is_active=True).count(),
+'study_resources_count': StudyResource.objects.filter(
+Q(access_level='public') |
+Q(creator=request.user)
+).count(),
+'trends_count': Trend.objects.filter(is_approved=True).count(),
+'recent_attempts': ExamAttempt.objects.filter(
+user=request.user
+).select_related('exam_set').order_by('-end_time')[:5],
+'recent_resources': StudyResource.objects.filter(
+Q(access_level='public') |
+Q(creator=request.user)
+).order_by('-created_at')[:5],
+}
+return render(request, 'trend/dashboard.html', context)
 @login_required
 def create_educational_system(request):
 if request.method == 'POST':

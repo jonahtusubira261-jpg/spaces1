@@ -39,8 +39,10 @@
             </div>
             <div class="mt-6 md:mt-0 flex flex-col items-end">
                 <div class="bg-white/20 backdrop-blur-sm rounded-2xl p-4 text-center">
-                    <div class="text-3xl font-bold">{{ exam_set.questions.count }}</div>
+                    <div class="text-3xl font-bold">{{ total_questions }}</div>
                     <div class="text-xs text-blue-100">Total Questions</div>
+                    <div class="text-xl font-bold mt-2">{{ total_marks }}</div>
+                    <div class="text-xs text-blue-100">Total Marks</div>
                 </div>
             </div>
         </div>
@@ -59,125 +61,155 @@
                 </svg>
                 <span class="text-sm">Created by {{ exam_set.creator.username }}</span>
             </div>
-            {% if exam_set.set_type == 'PREMIUM' %}
             <div class="flex items-center">
-                <svg class="w-5 h-5 mr-2 text-yellow-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                <svg class="w-5 h-5 mr-2 text-blue-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
                 </svg>
-                <span class="text-sm">{{ exam_set.credits_required }} credits required</span>
+                <span class="text-sm">{{ sections.count }} sections</span>
             </div>
-            {% endif %}
+            <div class="flex items-center">
+                <svg class="w-5 h-5 mr-2 text-blue-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <span class="text-sm">{{ mcq_count }} MCQ, {{ text_count }} Text</span>
+            </div>
         </div>
     </div>
 
     <!-- Action Buttons -->
     <div class="flex flex-wrap gap-4 mb-8">
-        {% if has_first_attempt %}
-        <a href="{% url 'exams:exam_attempt_start' exam_set.id %}" 
-           class="inline-flex items-center px-8 py-4 bg-green-600 text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transform hover:scale-105 transition">
-            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-            </svg>
-            Start Exam (First Attempt)
-        </a>
+        {% if results_available %}
+            <a href="{% url 'exams:student_record' record.id %}" 
+               class="inline-flex items-center px-8 py-4 bg-green-600 text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transform hover:scale-105 transition">
+                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                View Your Results
+            </a>
+        {% elif has_first_attempt %}
+            <a href="{% url 'exams:exam_attempt_start' exam_set.id %}" 
+               class="inline-flex items-center px-8 py-4 bg-green-600 text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transform hover:scale-105 transition">
+                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                Practice Attempt
+            </a>
         {% else %}
-        <a href="{% url 'exams:exam_attempt_start' exam_set.id %}" 
-           class="inline-flex items-center px-8 py-4 bg-blue-600 text-white font-bold rounded-xl shadow-lg hover:bg-blue-700 transform hover:scale-105 transition">
-            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-            </svg>
-            Start Practice Attempt
-        </a>
+            <a href="{% url 'exams:exam_attempt_start' exam_set.id %}" 
+               class="inline-flex items-center px-8 py-4 bg-blue-600 text-white font-bold rounded-xl shadow-lg hover:bg-blue-700 transform hover:scale-105 transition">
+                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                Start First Attempt
+            </a>
         {% endif %}
         
         {% if user == exam_set.creator %}
-        <a href="{% url 'exams:exam_set_update' exam_set.id %}" 
+        <a href="{% url 'exams:manage_sections' exam_set.id %}" 
            class="inline-flex items-center px-6 py-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl shadow-sm hover:bg-slate-50 transition">
             <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
             </svg>
-            Edit Exam Set
+            Manage Sections
         </a>
         {% endif %}
     </div>
 
-    <!-- Questions List -->
-    <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
-        <div class="px-6 py-5 bg-slate-50 border-b border-slate-100">
-            <h2 class="text-xl font-bold text-slate-800">Questions ({{ exam_set.questions.count }})</h2>
-        </div>
-        {% if exam_set.questions.exists %}
-        <div class="divide-y divide-slate-100">
-            {% for question in exam_set.questions.all %}
-            <div class="p-6 hover:bg-slate-50 transition">
-                <div class="flex items-start justify-between">
-                    <div class="flex-1">
-                        <div class="flex items-center gap-3 mb-2">
-                            <span class="inline-flex items-center justify-center w-6 h-6 bg-blue-100 text-blue-800 rounded-full text-xs font-bold">
-                                {{ forloop.counter }}
-                            </span>
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
-                                {% if question.question_type == 'MCQ' %}bg-purple-100 text-purple-800
-                                {% else %}bg-emerald-100 text-emerald-800{% endif %}">
-                                {{ question.get_question_type_display }}
-                            </span>
-                            <span class="text-xs text-slate-500">{{ question.points }} points</span>
-                        </div>
-                        <p class="text-slate-800">{{ question.text|truncatechars:150 }}</p>
-                        {% if question.question_type == 'MCQ' and question.choices %}
-                        <div class="mt-3 grid grid-cols-2 gap-2">
-                            {% for choice in question.choices %}
-                            <div class="text-xs text-slate-600 bg-slate-50 p-2 rounded flex items-center">
-                                <span class="font-mono mr-2">{{ choice.letter }}.</span> {{ choice.text|truncatechars:30 }}
-                            </div>
-                            {% endfor %}
-                        </div>
-                        {% endif %}
-                    </div>
-                    {% if user == exam_set.creator %}
-                    <a href="{% url 'exams:edit_question' set_id=exam_set.id question_id=question.id %}" 
-                       class="ml-4 p-2 text-slate-400 hover:text-blue-600 transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
-                        </svg>
-                    </a>
+    <!-- Sections List -->
+    <div class="space-y-6">
+        {% for section in sections %}
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800">
+                        Section {{ section.letter }}: {{ section.name }}
+                    </h2>
+                    {% if section.instructions %}
+                    <p class="text-sm text-slate-500 mt-1">{{ section.instructions }}</p>
                     {% endif %}
                 </div>
+                <div class="text-right">
+                    <span class="inline-block px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-semibold">
+                        {{ section.total_marks }} marks
+                    </span>
+                </div>
             </div>
-            {% endfor %}
+            
+            {% if section.questions.exists %}
+            <div class="divide-y divide-slate-100">
+                {% for question in section.questions.all %}
+                <div class="p-6 hover:bg-slate-50 transition">
+                    <div class="flex items-start justify-between">
+                        <div class="flex-1">
+                            <div class="flex items-center gap-3 mb-2">
+                                <span class="inline-flex items-center justify-center w-8 h-8 bg-blue-100 text-blue-800 rounded-full text-sm font-bold">
+                                    {{ question.display_number }}
+                                </span>
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+                                    {% if question.question_type == 'MCQ' %}bg-purple-100 text-purple-800
+                                    {% else %}bg-emerald-100 text-emerald-800{% endif %}">
+                                    {{ question.get_question_type_display }}
+                                </span>
+                                <span class="text-sm text-slate-500">{{ question.points }} marks</span>
+                                {% if question.difficulty %}
+                                <span class="text-xs px-2 py-0.5 rounded-full
+                                    {% if question.difficulty == 'EASY' %}bg-green-100 text-green-800
+                                    {% elif question.difficulty == 'MEDIUM' %}bg-yellow-100 text-yellow-800
+                                    {% else %}bg-red-100 text-red-800{% endif %}">
+                                    {{ question.get_difficulty_display }}
+                                </span>
+                                {% endif %}
+                            </div>
+                            <p class="text-slate-800">{{ question.text|linebreaks }}</p>
+                            
+                            {% if question.question_type == 'MCQ' and question.choices %}
+                            <div class="mt-3 grid grid-cols-2 gap-2">
+                                {% for choice in question.choices %}
+                                <div class="text-sm text-slate-600 bg-slate-50 p-2 rounded flex items-center">
+                                    <span class="font-mono mr-2">{{ choice.letter }}.</span> {{ choice.text }}
+                                </div>
+                                {% endfor %}
+                            </div>
+                            <div class="mt-2 text-sm text-green-600">
+                                ✓ Correct answer: {{ question.correct_choice }}
+                            </div>
+                            {% endif %}
+                            
+                            {% if question.question_type == 'TEXT' and question.reference_answer %}
+                            <div class="mt-3 p-3 bg-blue-50 rounded-lg">
+                                <p class="text-sm font-medium text-blue-800">Reference answer:</p>
+                                <p class="text-sm text-slate-700 mt-1">{{ question.reference_answer|truncatechars:150 }}</p>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="p-8 text-center text-slate-500">
+                No questions in this section yet.
+            </div>
+            {% endif %}
         </div>
-        {% else %}
-        <div class="p-12 text-center">
+        {% empty %}
+        <div class="text-center py-12 bg-white rounded-2xl border border-slate-100">
             <svg class="mx-auto h-12 w-12 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
             </svg>
-            <h3 class="mt-4 text-lg font-medium text-slate-900">No questions yet</h3>
-            <p class="mt-1 text-slate-500">This exam set doesn't have any questions.</p>
+            <h3 class="mt-4 text-lg font-medium text-slate-900">No sections yet</h3>
+            <p class="mt-1 text-slate-500">This exam set doesn't have any sections.</p>
             {% if user == exam_set.creator %}
-            <div class="mt-6 flex justify-center gap-3">
-                <a href="{% url 'exams:add_mcq_question' exam_set.id %}" class="inline-flex items-center px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-semibold hover:bg-purple-700 transition">
-                    Add MCQ
-                </a>
-                <a href="{% url 'exams:add_text_question' exam_set.id %}" class="inline-flex items-center px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-semibold hover:bg-emerald-700 transition">
-                    Add Text Question
+            <div class="mt-6">
+                <a href="{% url 'exams:manage_sections' exam_set.id %}" class="inline-flex items-center px-6 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700">
+                    Manage Sections
                 </a>
             </div>
             {% endif %}
         </div>
-        {% endif %}
+        {% endfor %}
     </div>
-
-    {% if user == exam_set.creator and exam_set.questions.exists %}
-    <div class="mt-6 flex gap-3">
-        <a href="{% url 'exams:add_mcq_question' exam_set.id %}" class="inline-flex items-center px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-semibold hover:bg-purple-700 transition">
-            + Add MCQ
-        </a>
-        <a href="{% url 'exams:add_text_question' exam_set.id %}" class="inline-flex items-center px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-semibold hover:bg-emerald-700 transition">
-            + Add Text Question
-        </a>
-    </div>
-    {% endif %}
 </div>
 {% endblock %}

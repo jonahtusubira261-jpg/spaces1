@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Manage Sections - {{ exam_set.title }} | Spaces{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto px-4 py-8">
+    <!-- Header -->
+    <div class="mb-6">
+        <div class="flex items-center justify-between">
+            <h1 class="text-2xl font-bold text-slate-800">Manage Exam Sections</h1>
+            <a href="{% url 'exams:exam_set_detail' exam_set.id %}" class="text-blue-600 hover:underline">
+                ← Back to Exam Set
+            </a>
+        </div>
+        <p class="text-slate-600 mt-1">{{ exam_set.title }}</p>
+    </div>
+
+    <!-- Add Section Form -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-6 mb-6">
+        <h2 class="text-lg font-semibold mb-4">Add New Section</h2>
+        <form method="post" action="{% url 'exams:add_section' exam_set.id %}" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {% csrf_token %}
+            <div>
+                <label class="block text-sm font-medium text-slate-700 mb-1">Section Letter</label>
+                <input type="text" name="letter" maxlength="1" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500" required 
+                       placeholder="A, B, C...">
+            </div>
+            <div class="md:col-span-2">
+                <label class="block text-sm font-medium text-slate-700 mb-1">Section Name</label>
+                <input type="text" name="name" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500" required
+                       placeholder="e.g., Multiple Choice, Short Answer, Essay">
+            </div>
+            <div class="md:col-span-3">
+                <label class="block text-sm font-medium text-slate-700 mb-1">Instructions (optional)</label>
+                <textarea name="instructions" rows="2" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500"
+                          placeholder="Instructions for this section..."></textarea>
+            </div>
+            <div class="md:col-span-3">
+                <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                    Add Section
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Sections List -->
+    <div class="space-y-4">
+        {% for section in sections %}
+        <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+            <div class="bg-slate-50 px-4 py-3 border-b flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <span class="font-bold text-lg text-blue-600">Section {{ section.letter }}</span>
+                    <h3 class="font-semibold">{{ section.name }}</h3>
+                    <span class="text-sm text-slate-500">{{ section.total_marks }} marks</span>
+                </div>
+                <div class="flex gap-2">
+                    <a href="{% url 'exams:edit_section' section.id %}" 
+                       class="text-sm text-blue-600 hover:text-blue-900 px-3 py-1 hover:bg-blue-50 rounded-lg transition">
+                        Edit
+                    </a>
+                    <form method="post" action="{% url 'exams:delete_section' section.id %}" class="inline" 
+                          onsubmit="return confirm('Delete this section and all its questions?');">
+                        {% csrf_token %}
+                        <button type="submit" class="text-sm text-red-600 hover:text-red-900 px-3 py-1 hover:bg-red-50 rounded-lg transition">
+                            Delete
+                        </button>
+                    </form>
+                </div>
+            </div>
+            
+            {% if section.instructions %}
+            <div class="px-4 py-2 bg-blue-50 text-sm text-slate-600 border-b">
+                {{ section.instructions }}
+            </div>
+            {% endif %}
+            
+            <div class="p-4">
+                <div class="flex justify-between items-center mb-3">
+                    <h4 class="font-medium text-slate-700">Questions</h4>
+                    <div class="flex gap-2">
+                        <a href="{% url 'exams:add_question_to_section' section.id %}?type=MCQ" 
+                           class="text-sm px-3 py-1 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition">
+                            + MCQ
+                        </a>
+                        <a href="{% url 'exams:add_question_to_section' section.id %}?type=TEXT" 
+                           class="text-sm px-3 py-1 bg-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-200 transition">
+                            + Text
+                        </a>
+                    </div>
+                </div>
+                
+                {% if section.questions.exists %}
+                <div class="space-y-2">
+                    {% for question in section.questions.all %}
+                    <div class="flex items-center justify-between p-3 bg-slate-50 rounded-lg hover:bg-slate-100 transition">
+                        <div class="flex items-center gap-3">
+                            <span class="text-sm font-mono bg-white px-2 py-1 rounded border">
+                                {{ question.display_number }}
+                            </span>
+                            <span class="text-sm px-2 py-1 rounded-full 
+                                {% if question.question_type == 'MCQ' %}bg-purple-100 text-purple-700
+                                {% else %}bg-emerald-100 text-emerald-700{% endif %}">
+                                {{ question.get_question_type_display }}
+                            </span>
+                            <span class="text-sm text-slate-600">{{ question.text|truncatechars:60 }}</span>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-sm font-medium">{{ question.points }} marks</span>
+                            <a href="{% url 'exams:edit_question' question.id %}" 
+                               class="text-blue-600 hover:text-blue-900">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                                </svg>
+                            </a>
+                            <form method="post" action="{% url 'exams:delete_question' question.id %}" class="inline"
+                                  onsubmit="return confirm('Delete this question?');">
+                                {% csrf_token %}
+                                <button type="submit" class="text-red-600 hover:text-red-900">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                    </svg>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-center text-slate-500 py-4">No questions in this section yet.</p>
+                {% endif %}
+            </div>
+        </div>
+        {% empty %}
+        <div class="text-center py-12 bg-white rounded-xl border border-slate-100">
+            <svg class="mx-auto h-12 w-12 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+            </svg>
+            <h3 class="mt-4 text-lg font-medium text-slate-900">No sections yet</h3>
+            <p class="mt-1 text-slate-500">Add your first section to start building the exam.</p>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

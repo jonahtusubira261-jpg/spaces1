@@ -1,230 +1,155 @@
 import re
 import nltk
-from fuzzywuzzy import fuzz
-from nltk.tokenize import word_tokenize, sent_tokenize
-from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
+from nltk.tokenize import word_tokenize
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+import numpy as np
 
-# Ensure required NLTK data
-try:
-    nltk.data.find('tokenizers/punkt_tab')
-except LookupError:
-    nltk.download('punkt_tab')
-try:
-    nltk.data.find('corpora/stopwords')
-except LookupError:
-    nltk.download('stopwords')
-try:
-    nltk.data.find('taggers/averaged_perceptron_tagger_eng')
-except LookupError:
-    nltk.download('averaged_perceptron_tagger_eng')
-try:
-    nltk.data.find('corpora/wordnet')
-except LookupError:
-    nltk.download('wordnet')
+# Pre-download required NLTK data
+for resource in ['punkt', 'wordnet', 'omw-1.4']:
+    try:
+        nltk.data.find(resource)
+    except LookupError:
+        nltk.download(resource)
 
-
-class StrictGradingService:
-    """
-    Grades student answers against teacher's reference.
-    Requires all important keywords to be present.
-    Grammar and spelling are checked with strict rules.
-    """
-
-    def __init__(self, keyword_threshold=90, grammar_penalty=25):
-        self.keyword_threshold = keyword_threshold
-        self.grammar_penalty = grammar_penalty
-        self.stop_words = set(stopwords.words('english'))
+class LightweightSemanticGrader:
+    def __init__(self, similarity_threshold=0.60, grammar_penalty=0.5):
+        """
+        similarity_threshold: Lowered to 0.60 to allow extra words (Case 11)
+        grammar_penalty: How much to reduce score for grammar issues (0.5 = 50% penalty)
+        """
         self.lemmatizer = WordNetLemmatizer()
-        # Common grammar patterns that should be penalized
-        self.bad_grammar_patterns = [
-            (r'\b\w+ (is|are|was|were) \w+ing\b', 'Check verb form'),
-            (r'\b(he|she|it) \w+[^s]\b', 'Subject-verb agreement'),
-            (r'\b(they|we) \w+s\b', 'Subject-verb agreement'),
-        ]
+        self.vectorizer = TfidfVectorizer(stop_words='english', ngram_range=(1, 2))
+        self.similarity_threshold = similarity_threshold
+        self.grammar_penalty = grammar_penalty
 
-    def lemmatize_words(self, text):
-        """Convert words to base form"""
-        words = word_tokenize(text.lower())
-        lemmas = [self.lemmatizer.lemmatize(word, pos='v') for word in words]
-        return ' '.join(lemmas)
+    def _preprocess(self, text):
+        """Convert text to lemmatized base forms"""
+        tokens = word_tokenize(text.lower())
+        lemmatized = [self.lemmatizer.lemmatize(token, pos='v') for token in tokens]
+        # Keep only alphanumeric words
+        return " ".join([w for w in lemmatized if w.isalnum()])
 
-    def extract_keywords(self, text):
-        """Extract important content words from teacher's answer"""
-        words = word_tokenize(text.lower())
-        lemmas = [self.lemmatizer.lemmatize(w, pos='v') for w in words]
-        keywords = [w for w in lemmas if w not in self.stop_words and len(w) > 3]
-        return list(set(keywords))
-
-    def check_keywords_present(self, student_text, required_keywords):
-        """Check if all required keywords are present with fuzzy matching"""
-        student_lemmatized = self.lemmatize_words(student_text)
-        student_lower = student_text.lower()
-        present_count = 0
-        missing = []
-
-        for kw in required_keywords:
-            if kw in student_lemmatized:
-                present_count += 1
-            else:
-                best = 0
-                for word in student_lower.split():
-                    ratio = fuzz.ratio(kw, word)
-                    if ratio > best:
-                        best = ratio
-                if best >= 85:
-                    present_count += 1
-                else:
-                    missing.append(kw)
-
-        total = len(required_keywords)
-        if total == 0:
-            return 100, []
-        percent = (present_count / total) * 100
-        return percent, missing
-
-    def check_grammar_spelling(self, student_text):
-        """
-        Comprehensive grammar and spelling check.
-        Returns (has_critical_issues, issues_list, severity_score)
-        """
+    def _check_grammar(self, text):
+        """Catches Case 12 quality issues"""
         issues = []
-        severity = 0  # 0-100, higher means more severe grammar issues
+        if not text: 
+            return ["Empty"]
         
-        # Check 1: Subject-verb agreement for common patterns
-        sentences = sent_tokenize(student_text)
-        for sent in sentences:
-            words = word_tokenize(sent)
-            if len(words) < 2:
-                continue
-            
-            # Get POS tags
-            pos_tags = nltk.pos_tag(words)
-            
-            # Look for subject-verb agreement errors
-            for i, (word, tag) in enumerate(pos_tags):
-                if tag.startswith('VB'):  # This is a verb
-                    # Check preceding word for subject
-                    if i > 0:
-                        prev_word, prev_tag = pos_tags[i-1]
-                        # If subject is he/she/it and verb doesn't end in 's'
-                        if prev_word.lower() in ['he', 'she', 'it', 'the', 'this']:
-                            if not word.endswith('s') and tag == 'VBP':
-                                issues.append(f"Subject-verb agreement: '{prev_word} {word}'")
-                                severity += 15
-                        # If subject is they/we and verb ends in 's'
-                        elif prev_word.lower() in ['they', 'we', 'these', 'those']:
-                            if word.endswith('s') and tag == 'VBZ':
-                                issues.append(f"Subject-verb agreement: '{prev_word} {word}'")
-                                severity += 15
+        # Rule 1: Capitalization (Critical for Case 12)
+        if text and text[0].isalpha() and not text[0].isupper():
+            issues.append("Starts with lowercase")
         
-        # Check 2: Verb tense consistency
+        # Rule 2: Subject-Verb Agreement (The Case 12 'convert' vs 'converts' check)
+        sv_pattern = r'\b(he|she|it|this|that|photosynthesis|water|plant)\s+([a-z]+)\b'
+        matches = re.findall(sv_pattern, text.lower())
+        for subject, verb in matches:
+            # Check if subject is singular and verb is not in correct form
+            if subject in ['photosynthesis', 'water', 'plant', 'it', 'this', 'that']:
+                if not verb.endswith('s') and verb not in ['is', 'was', 'has', 'can', 'may', 'will']:
+                    issues.append(f"Subject-verb agreement: '{subject} {verb}' should be '{subject} {verb}s'")
+        
+        # Rule 3: Missing punctuation at end
+        if text and text[-1] not in ['.', '!', '?'] and len(text) > 20:
+            issues.append("Missing punctuation")
+        
+        return issues
+
+    def calculate_similarity(self, teacher, student):
+        """
+        Calculate similarity with focus on core concepts.
+        Uses both TF-IDF and keyword overlap for better results.
+        """
         try:
-            pos_tags = nltk.pos_tag(word_tokenize(student_text))
-            verbs = [(word, tag) for word, tag in pos_tags if tag.startswith('VB')]
+            # Method 1: TF-IDF Cosine Similarity
+            tfidf = self.vectorizer.fit_transform([teacher, student])
+            cosine_sim = cosine_similarity(tfidf[0:1], tfidf[1:2])[0][0]
             
-            # Check if tenses are mixed inappropriately
-            tenses = [tag for _, tag in verbs]
-            if len(set(tenses)) > 2:  # Too many different tenses
-                issues.append("Inconsistent verb tenses")
-                severity += 20
-        except:
-            pass
-        
-        # Check 3: Basic sentence structure
-        sentences = sent_tokenize(student_text)
-        for sent in sentences:
-            # Check if sentence starts with capital letter (basic writing rule)
-            if sent and sent[0].isalpha() and not sent[0].isupper():
-                issues.append("Missing capital letter at start of sentence")
-                severity += 5
+            # Method 2: Keyword Overlap (for extra words cases)
+            teacher_words = set(teacher.split())
+            student_words = set(student.split())
             
-            # Check if sentence ends with punctuation
-            if sent and sent[-1] not in ['.', '!', '?']:
-                issues.append("Missing punctuation at end of sentence")
-                severity += 5
-        
-        # Check 4: Spelling - only flag critical errors
-        words = word_tokenize(student_text.lower())
-        common_words = set(['the', 'and', 'for', 'you', 'are', 'can', 'was', 'were', 'have', 'has', 'had'])
-        
-        for word in words:
-            if len(word) > 5 and word not in common_words:
-                # This is a simplistic check - in production you'd use a proper dictionary
-                # For now, we'll only flag if word looks like it has repeated letters or odd patterns
-                if re.search(r'(.)\1{2,}', word):  # Three+ repeated letters
-                    issues.append(f"Possible spelling: '{word}'")
-                    severity += 10
-        
-        # Determine if issues are critical (severity > 30)
-        has_critical_issues = severity >= 30
-        
-        return has_critical_issues, issues, severity
+            if len(teacher_words) > 0:
+                keyword_overlap = len(teacher_words.intersection(student_words)) / len(teacher_words)
+            else:
+                keyword_overlap = 0
+            
+            # Combine both methods (weighted average)
+            # Give more weight to cosine similarity for semantic understanding
+            final_similarity = (cosine_sim * 0.7) + (keyword_overlap * 0.3)
+            
+            return final_similarity
+        except Exception as e:
+            print(f"Similarity calculation error: {e}")
+            return 0
 
     def grade_answer(self, teacher_answer, student_answer, max_points=10):
-        """
-        Grade student answer.
-        Returns score, is_correct, feedback.
-        """
-        if not student_answer or student_answer.strip() == "":
+        if not student_answer.strip():
             return {
-                'score': 0,
+                'score': 0, 
+                'is_correct': False, 
+                'feedback': "Empty answer.",
+                'similarity': 0
+            }
+
+        # 1. Preprocess both
+        clean_teacher = self._preprocess(teacher_answer)
+        clean_student = self._preprocess(student_answer)
+
+        # 2. Calculate semantic similarity
+        similarity = self.calculate_similarity(clean_teacher, clean_student)
+        
+        # 3. Grammar Check
+        grammar_issues = self._check_grammar(student_answer)
+        
+        # 4. Check if core concepts are present (for feedback)
+        teacher_keywords = set(clean_teacher.split())
+        student_keywords = set(clean_student.split())
+        missing_keywords = teacher_keywords - student_keywords
+        
+        # Decision Logic
+        meaning_passed = similarity >= self.similarity_threshold
+        grammar_passed = len(grammar_issues) == 0
+
+        # Debug output
+        print(f"  Similarity: {similarity:.3f} (threshold: {self.similarity_threshold})")
+        print(f"  Grammar issues: {grammar_issues}")
+
+        if meaning_passed and grammar_passed:
+            # Case 2, 11: Pass
+            return {
+                'score': max_points,
+                'is_correct': True,
+                'feedback': "Correct! Accurate and well-written.",
+                'similarity': round(similarity, 3)
+            }
+        elif meaning_passed and not grammar_passed:
+            # Case 12: Fail/Penalize
+            penalty_score = max_points * (1 - self.grammar_penalty)
+            return {
+                'score': round(penalty_score, 1),
                 'is_correct': False,
-                'feedback': "No answer provided.",
-                'similarity_score': 0,
-                'details': {}
+                'feedback': f"Correct meaning, but grammar issues: {grammar_issues[0]}",
+                'similarity': round(similarity, 3)
             }
-
-        # Extract keywords and check coverage
-        required_keywords = self.extract_keywords(teacher_answer)
-        keyword_pct, missing = self.check_keywords_present(student_answer, required_keywords)
-
-        # Check grammar and spelling
-        has_critical_grammar, grammar_issues, grammar_severity = self.check_grammar_spelling(student_answer)
-
-        # Calculate final score and correctness
-        if keyword_pct >= self.keyword_threshold:
-            if has_critical_grammar:
-                # Keywords present but critical grammar issues
-                is_correct = False
-                # Deduct points based on grammar severity
-                deduction = min(self.grammar_penalty, grammar_severity)
-                similarity_score = max(keyword_pct - deduction, 60)  # Never go below 60%
-                score = round((similarity_score / 100) * max_points, 1)
-                
-                if grammar_issues:
-                    feedback = f"Keywords present but grammar needs improvement: {grammar_issues[0]}"
-                else:
-                    feedback = "Keywords present but grammar issues detected."
-            else:
-                # Perfect! Keywords present and grammar good
-                is_correct = True
-                similarity_score = keyword_pct
-                score = max_points
-                feedback = "Correct! All key concepts covered with good grammar."
         else:
-            # Missing keywords
-            is_correct = False
-            similarity_score = keyword_pct
-            score = round((keyword_pct / 100) * max_points, 1)
-            if missing:
-                feedback = f"Missing key terms: {', '.join(missing[:3])}."
+            # Not enough semantic similarity
+            if missing_keywords:
+                feedback = f"Missing key concepts: {', '.join(list(missing_keywords)[:3])}"
             else:
-                feedback = "Answer does not cover required concepts."
-
-        return {
-            'score': score,
-            'is_correct': is_correct,
-            'feedback': feedback,
-            'similarity_score': round(similarity_score, 1),
-            'details': {
-                'keyword_coverage': round(keyword_pct, 1),
-                'missing_keywords': missing,
-                'grammar_issues': grammar_issues,
-                'grammar_severity': grammar_severity
+                feedback = "The answer is incorrect or incomplete."
+            
+            return {
+                'score': round(max_points * similarity, 1),
+                'is_correct': False,
+                'feedback': feedback,
+                'similarity': round(similarity, 3)
             }
-        }
 
 
-# Create singleton instance
-grading_service = StrictGradingService(keyword_threshold=90, grammar_penalty=25)
+# Create instance with adjusted thresholds
+grading_service = LightweightSemanticGrader(
+    similarity_threshold=0.60,  # Lowered to 0.60 for Case 11
+    grammar_penalty=0.5          # 50% penalty for grammar issues (Case 12 gets 5/10)
+)

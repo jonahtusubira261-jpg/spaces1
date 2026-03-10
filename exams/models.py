@@ -55,6 +55,61 @@ class ExamSet(models.Model):
     def generate_assessment_hash(self):
         return hashlib.sha256(f"{self.id}-assessment".encode()).hexdigest()
 
+    
+    @property
+    def total_marks(self):
+        """Calculate total marks from all questions"""
+        return self.questions.aggregate(total=models.Sum('points'))['total'] or 0
+
+
+class ExamSection(models.Model):
+    """
+    Represents a section in an exam (e.g., Section A, Section B)
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    exam_set = models.ForeignKey(ExamSet, on_delete=models.CASCADE, related_name='sections')
+    
+    # Section identification
+    name = models.CharField(max_length=100)  # e.g., "Section A: Multiple Choice"
+    letter = models.CharField(max_length=1)  # A, B, C, D
+    order = models.PositiveIntegerField(default=1)
+    
+    # Section instructions
+    instructions = models.TextField(blank=True, help_text="Instructions for this section")
+    
+    # Section settings
+    question_type = models.CharField(
+        max_length=20,
+        choices=[
+            ('MIXED', 'Mixed Types'),
+            ('MCQ_ONLY', 'Multiple Choice Only'),
+            ('TEXT_ONLY', 'Text Answers Only'),
+        ],
+        default='MIXED'
+    )
+    
+    # Time allocation (optional - for timed sections)
+    recommended_minutes = models.PositiveIntegerField(null=True, blank=True)
+    
+    # Display options
+    show_question_numbers = models.BooleanField(default=True)
+    total_marks = models.PositiveIntegerField(default=0, editable=False)
+    
+    class Meta:
+        ordering = ['exam_set', 'order']
+        unique_together = [('exam_set', 'letter')]
+    
+    def __str__(self):
+        return f"{self.exam_set.title} - Section {self.letter}: {self.name}"
+    
+    def save(self, *args, **kwargs):
+        # Auto-calculate total marks when saving
+        super().save(*args, **kwargs)
+        if hasattr(self, 'questions'):
+            total = self.questions.aggregate(total=models.Sum('points'))['total'] or 0
+            if self.total_marks != total:
+                self.total_marks = total
+                super().save(update_fields=['total_marks'])
 
 class Question(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -68,7 +123,43 @@ class Question(models.Model):
     reference_answer = models.TextField(blank=True,null=True)
     max_length = models.PositiveIntegerField(null=True, blank=True)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_questions')
-    created_at = models.DateTimeField(auto_now_add=True,null=True)
+    created_at = models.DateTimeField(auto_now_add=True,null=True)    
+    section = models.ForeignKey(
+        ExamSection, 
+        on_delete=models.CASCADE, 
+        related_name='questions',
+        null=True,  # Allow null for backward compatibility
+        blank=True
+    )
+    
+    # Question number within section
+    section_order = models.PositiveIntegerField(default=1)
+    
+    # Question part (for multi-part questions like 1a, 1b)
+    part = models.CharField(max_length=5, blank=True, help_text="e.g., 'a', 'b', 'c'")
+    
+    # Difficulty level (for analysis)
+    difficulty = models.CharField(
+        max_length=10,
+        choices=[
+            ('EASY', 'Easy'),
+            ('MEDIUM', 'Medium'),
+            ('HARD', 'Hard'),
+        ],
+        default='MEDIUM'
+    )
+    
+    class Meta:
+        ordering = ['section__order', 'section_order', 'part']
+        # Ensure unique ordering within section (optional - uncomment if needed)
+        # unique_together = [('section', 'section_order', 'part')]
+    
+    @property
+    def display_number(self):
+        """Return formatted question number like '1a', '1b', etc."""
+        if self.part:
+            return f"{self.section_order}{self.part}"
+        return str(self.section_order)
 
     def __str__(self):
         return f"{self.exam_set.title} - Q{self.order}"
@@ -154,6 +245,18 @@ class ExamAttempt(models.Model):
     final_score = models.FloatField(null=True, blank=True)
     assessment_hash = models.CharField(max_length=64, blank=True)
     graded_at = models.DateTimeField(null=True, blank=True)
+    results_released = models.BooleanField(default=False)
+    released_at = models.DateTimeField(null=True, blank=True)
+    released_by = models.ForeignKey(
+        User, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True,
+        related_name='released_attempts'
+    )
+    
+    # Results release notes
+    release_notes = models.TextField(blank=True, help_text="Optional notes to student when releasing results")
 
     def __str__(self):
         return f"{self.user.username} - {self.exam_set.title} ({self.get_status_display()})"
@@ -258,3 +361,76 @@ class TextQuestionAssessment(models.Model):
     @property
     def uid(self):
         return f"asmt-{str(self.id)[:7]}"
+
+
+# Add these classes to your exams/models.py file, after the existing classes
+
+class ExamRecord(models.Model):
+    """
+    IMMUTABLE record of a student's first attempt.
+    This is like a certificate - once created, it's permanent.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='exam_records')
+    exam_set = models.ForeignKey(ExamSet, on_delete=models.CASCADE, related_name='records')
+    
+    # Core data (immutable once created)
+    title = models.CharField(max_length=200)  # Snapshot of exam title
+    description = models.TextField(blank=True)  # Snapshot of description
+    total_questions = models.PositiveIntegerField(default=0)
+    total_points = models.PositiveIntegerField(default=0)
+    earned_points = models.PositiveIntegerField(default=0)
+    score_percentage = models.FloatField(default=0)
+    
+    # Metadata
+    taken_at = models.DateTimeField(auto_now_add=True)
+    duration_minutes = models.PositiveIntegerField(default=0)  # How long they took
+    
+    # For integrity
+    record_hash = models.CharField(max_length=64, unique=True, blank=True)
+    
+    class Meta:
+        # One record per user per exam set (first attempt only)
+        unique_together = [('user', 'exam_set')]
+        ordering = ['-taken_at']
+    
+    def __str__(self):
+        return f"Record: {self.user.username} - {self.title} ({self.taken_at.date()})"
+    
+    def save(self, *args, **kwargs):
+        # Generate hash for integrity
+        if not self.record_hash:
+            data = f"{self.user.id}{self.exam_set.id}{self.taken_at.timestamp()}{self.score_percentage}"
+            self.record_hash = hashlib.sha256(data.encode()).hexdigest()[:64]
+        super().save(*args, **kwargs)
+
+
+class ExamRecordAnswer(models.Model):
+    """
+    Individual answers for the exam record (immutable)
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    record = models.ForeignKey(ExamRecord, on_delete=models.CASCADE, related_name='answers')
+    
+    # Snapshot of question data (immutable)
+    question_text = models.TextField()
+    question_type = models.CharField(max_length=10, choices=QUESTION_TYPE_CHOICES, default=QUESTION_TYPE_MCQ)
+    points = models.PositiveIntegerField(default=0)
+    
+    # Student's answer
+    student_answer = models.TextField(blank=True)
+    is_correct = models.BooleanField(default=False)
+    earned_points = models.PositiveIntegerField(default=0)
+    
+    # Feedback (immutable once record is created)
+    teacher_feedback = models.TextField(blank=True)
+    feedback_from = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, blank=True)
+    
+    # Order
+    order = models.PositiveIntegerField(default=0)
+    
+    class Meta:
+        ordering = ['order']
+    
+    def __str__(self):
+        return f"Answer {self.order} for {self.record}"        

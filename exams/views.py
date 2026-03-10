@@ -1,4 +1,5 @@
 import json
+import hashlib
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views import View
 from django.views.generic import ListView, CreateView, UpdateView, DetailView
@@ -8,6 +9,8 @@ from django.http import JsonResponse
 from django.db import transaction
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.paginator import Paginator
+from django.db.models import Q, Count, Sum
 from .models import *
 from .forms import (
     ExamSetForm, MCQQuestionForm, TextQuestionForm,
@@ -15,20 +18,41 @@ from .forms import (
 )
 from .services.redis_service import redis_service
 from trends.models import User
-from django.utils import timezone
-from django.db.models import Count, Q
 from .constants import QUESTION_TYPE_MCQ, QUESTION_TYPE_TEXT
+from .services.grading_service import grading_service
+from django.contrib.auth.decorators import login_required
 
+
+# ==================== EXAM SET VIEWS ====================
 
 class ExamSetListView(LoginRequiredMixin, ListView):
     model = ExamSet
     template_name = 'exams/exam_set_list.html'
     context_object_name = 'exam_sets'
+    paginate_by = 12
 
     def get_queryset(self):
         if self.request.user.profile.role == 'setter':
-            return ExamSet.objects.filter(creator=self.request.user)
-        return ExamSet.objects.filter(is_active=True)
+            return ExamSet.objects.filter(creator=self.request.user).prefetch_related('sections')
+        return ExamSet.objects.filter(is_active=True).prefetch_related('sections')
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['total_exams'] = self.get_queryset().count()
+        
+        # Calculate totals safely
+        total_questions = 0
+        total_marks = 0
+        for exam_set in context['exam_sets']:
+            total_questions += exam_set.questions.count()
+            # If you have a total_marks field on ExamSet, use it
+            if hasattr(exam_set, 'total_marks'):
+                total_marks += exam_set.total_marks
+        
+        context['total_questions'] = total_questions
+        context['total_marks'] = total_marks
+        
+        return context
 
 
 def exam_set_create(request):
@@ -39,11 +63,13 @@ def exam_set_create(request):
             instance.creator = request.user
             instance.save()
             form.save_m2m()
-            return redirect('exams:exam_set_detail', pk=instance.pk)
+            messages.success(request, f"Exam set '{instance.title}' created successfully! Now add sections and questions.")
+            return redirect('exams:manage_sections', set_id=instance.id)
         else:
-            print("Form errors:", form.errors)
+            messages.error(request, "Please correct the errors below.")
     else:
         form = ExamSetForm()
+    
     return render(request, 'exams/exam_set_form.html', {'form': form})
 
 
@@ -54,6 +80,11 @@ class ExamSetUpdateView(LoginRequiredMixin, UpdateView):
 
     def get_success_url(self):
         return reverse('exams:exam_set_detail', kwargs={'pk': self.object.pk})
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['object'] = self.object
+        return context
 
 
 class ExamSetDetailView(LoginRequiredMixin, DetailView):
@@ -64,9 +95,31 @@ class ExamSetDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         exam_set = self.object
-        context['mcq_count'] = exam_set.questions.filter(question_type=QUESTION_TYPE_MCQ).count()
-        context['text_count'] = exam_set.questions.filter(question_type=QUESTION_TYPE_TEXT).count()
         
+        # Get sections with questions
+        sections = exam_set.sections.prefetch_related('questions').order_by('order')
+        context['sections'] = sections
+        
+        # Calculate totals
+        total_questions = 0
+        total_marks = 0
+        mcq_count = 0
+        text_count = 0
+        
+        for section in sections:
+            section_questions = section.questions.all()
+            section_total = section_questions.count()
+            total_questions += section_total
+            total_marks += section.total_marks
+            mcq_count += section_questions.filter(question_type=QUESTION_TYPE_MCQ).count()
+            text_count += section_questions.filter(question_type=QUESTION_TYPE_TEXT).count()
+        
+        context['total_questions'] = total_questions
+        context['total_marks'] = total_marks
+        context['mcq_count'] = mcq_count
+        context['text_count'] = text_count
+        
+        # Check if user has taken first attempt
         if self.request.user.is_authenticated:
             first_attempt = ExamAttempt.objects.filter(
                 user=self.request.user,
@@ -74,234 +127,379 @@ class ExamSetDetailView(LoginRequiredMixin, DetailView):
                 is_first_attempt=True
             ).first()
             context['has_first_attempt'] = bool(first_attempt)
-            context['practice_attempts_count'] = ExamAttempt.objects.filter(
-                user=self.request.user,
-                exam_set=exam_set,
-                is_first_attempt=False
-            ).count()
+            
+            # Check if results are released
+            if first_attempt and first_attempt.results_released:
+                context['results_available'] = True
+                context['record'] = first_attempt.record
+        
         return context
 
 
-class QuestionCreateView(LoginRequiredMixin, CreateView):
-    template_name = 'exams/question_form.html'
+# ==================== SECTION MANAGEMENT ====================
 
-    def get_form_class(self):
-        question_type = self.request.GET.get('type')
-        if question_type == QUESTION_TYPE_MCQ:
-            return MCQQuestionForm
-        return TextQuestionForm
-
-    def get_template_names(self):
-        question_type = self.request.GET.get('type')
-        if question_type == QUESTION_TYPE_MCQ:
-            return ['exams/mcq_question_form.html']
-        return ['exams/text_question_form.html']
-
-    def form_valid(self, form):
-        form.instance.exam_set = get_object_or_404(ExamSet, pk=self.kwargs['exam_set_id'])
-        form.instance.created_by = self.request.user
-        return super().form_valid(form)
-
-    def get_success_url(self):
-        return reverse('exams:exam_set_detail', kwargs={'pk': self.kwargs['exam_set_id']})
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context['exam_set'] = get_object_or_404(ExamSet, pk=self.kwargs['exam_set_id'])
-        return context
+@login_required
+def manage_sections(request, set_id):
+    exam_set = get_object_or_404(ExamSet, id=set_id, creator=request.user)
+    sections = exam_set.sections.prefetch_related('questions').order_by('order')
+    
+    context = {
+        'exam_set': exam_set,
+        'sections': sections,
+    }
+    return render(request, 'exams/manage_sections.html', context)
 
 
-class QuestionUpdateView(LoginRequiredMixin, UpdateView):
-    model = Question
-    template_name = 'exams/question_form.html'
+@login_required
+def add_section(request, set_id):
+    exam_set = get_object_or_404(ExamSet, id=set_id, creator=request.user)
+    
+    if request.method == 'POST':
+        letter = request.POST.get('letter', '').upper()
+        name = request.POST.get('name', '')
+        instructions = request.POST.get('instructions', '')
+        
+        # Get next order number
+        last_order = exam_set.sections.aggregate(max_order=models.Max('order'))['max_order'] or 0
+        order = last_order + 1
+        
+        section = ExamSection.objects.create(
+            exam_set=exam_set,
+            letter=letter,
+            name=name,
+            instructions=instructions,
+            order=order
+        )
+        
+        messages.success(request, f"Section {letter} added successfully!")
+        return redirect('exams:manage_sections', set_id=exam_set.id)
+    
+    return redirect('exams:manage_sections', set_id=exam_set.id)
 
-    def get_form_class(self):
-        if self.object.question_type == QUESTION_TYPE_MCQ:
-            return MCQQuestionForm
-        return TextQuestionForm
 
-    def get_template_names(self):
-        if self.object.question_type == QUESTION_TYPE_MCQ:
-            return ['exams/mcq_question_form.html']
-        return ['exams/text_question_form.html']
+@login_required
+def edit_section(request, section_id):
+    section = get_object_or_404(ExamSection, id=section_id, exam_set__creator=request.user)
+    
+    if request.method == 'POST':
+        section.letter = request.POST.get('letter', section.letter).upper()
+        section.name = request.POST.get('name', section.name)
+        section.instructions = request.POST.get('instructions', section.instructions)
+        section.save()
+        
+        messages.success(request, f"Section {section.letter} updated successfully!")
+        return redirect('exams:manage_sections', set_id=section.exam_set.id)
+    
+    context = {
+        'section': section,
+        'exam_set': section.exam_set,
+    }
+    return render(request, 'exams/edit_section.html', context)
 
-    def get_success_url(self):
-        return reverse('exams:exam_set_detail', kwargs={'pk': self.object.exam_set.id})
 
+@login_required
+def delete_section(request, section_id):
+    section = get_object_or_404(ExamSection, id=section_id, exam_set__creator=request.user)
+    exam_set_id = section.exam_set.id
+    
+    if request.method == 'POST':
+        section.delete()
+        messages.success(request, f"Section deleted successfully!")
+    
+    return redirect('exams:manage_sections', set_id=exam_set_id)
+
+
+# ==================== QUESTION MANAGEMENT ====================
+
+@login_required
+def add_question_to_section(request, section_id):
+    section = get_object_or_404(ExamSection, id=section_id, exam_set__creator=request.user)
+    question_type = request.GET.get('type', 'MCQ')
+    
+    if question_type == 'MCQ':
+        form_class = MCQQuestionForm
+        template = 'exams/mcq_question_form.html'
+    else:
+        form_class = TextQuestionForm
+        template = 'exams/text_question_form.html'
+    
+    if request.method == 'POST':
+        form = form_class(request.POST)
+        if form.is_valid():
+            question = form.save(commit=False)
+            question.exam_set = section.exam_set
+            question.section = section
+            question.created_by = request.user
+            
+            # Get next section order
+            last_order = section.questions.aggregate(max_order=models.Max('section_order'))['max_order'] or 0
+            question.section_order = last_order + 1
+            
+            question.save()
+            messages.success(request, f"Question added to Section {section.letter}!")
+            return redirect('exams:manage_sections', set_id=section.exam_set.id)
+    else:
+        form = form_class()
+    
+    context = {
+        'form': form,
+        'section': section,
+        'exam_set': section.exam_set,
+        'question_type': question_type,
+    }
+    return render(request, template, context)
+
+
+@login_required
+def edit_question(request, question_id):
+    question = get_object_or_404(Question, id=question_id, exam_set__creator=request.user)
+    
+    if question.question_type == 'MCQ':
+        form_class = MCQQuestionForm
+        template = 'exams/mcq_question_form.html'
+    else:
+        form_class = TextQuestionForm
+        template = 'exams/text_question_form.html'
+    
+    if request.method == 'POST':
+        form = form_class(request.POST, instance=question)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Question updated successfully!")
+            return redirect('exams:manage_sections', set_id=question.exam_set.id)
+    else:
+        initial = {}
+        if question.question_type == 'MCQ':
+            initial = {
+                'choices': json.dumps(question.choices),
+                'correct_choice': question.correct_choice
+            }
+        form = form_class(instance=question, initial=initial)
+    
+    context = {
+        'form': form,
+        'question': question,
+        'section': question.section,
+        'exam_set': question.exam_set,
+    }
+    return render(request, template, context)
+
+
+@login_required
+def delete_question(request, question_id):
+    question = get_object_or_404(Question, id=question_id, exam_set__creator=request.user)
+    exam_set_id = question.exam_set.id
+    
+    if request.method == 'POST':
+        question.delete()
+        messages.success(request, "Question deleted successfully!")
+    
+    return redirect('exams:manage_sections', set_id=exam_set_id)
+
+
+# ==================== EXAM ATTEMPT VIEWS ====================
 
 class ExamAttemptStartView(LoginRequiredMixin, View):
-    """
-    Start a new exam attempt.
-    First attempts have strict rules (timer, auto-submit, browser tracking).
-    Practice attempts are unrestricted.
-    """
     def get(self, request, pk):
         exam_set = get_object_or_404(ExamSet, pk=pk)
         
-        # Check if this is the first attempt
-        any_attempt_exists = ExamAttempt.objects.filter(
+        # Check if this user already has a first attempt record
+        has_record = ExamRecord.objects.filter(
             user=request.user,
             exam_set=exam_set
         ).exists()
         
-        is_first_attempt = not any_attempt_exists
+        is_first_attempt = not has_record
         
         # Premium check only for first attempts
         if is_first_attempt and exam_set.set_type == 'PREMIUM' and request.user.credits < exam_set.credits_required:
             messages.warning(request, "You don't have enough credits to take this exam")
             return redirect('exams:exam_set_detail', pk=pk)
         
-        # Create the attempt
-        start_time = timezone.now()
+        # Create attempt
         attempt = ExamAttempt.objects.create(
             user=request.user,
             exam_set=exam_set,
             is_first_attempt=is_first_attempt,
-            start_time=start_time
+            status='IN_PROGRESS',
+            start_time=timezone.now(),
+            ip_address=request.META.get('REMOTE_ADDR'),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')
         )
         
-        # Initial Redis data
+        # Set up Redis state
         redis_data = {
             'user_id': str(request.user.id),
             'exam_set_id': str(exam_set.id),
-            'start_time': str(start_time.timestamp()),
+            'start_time': str(attempt.start_time.timestamp()),
             'browser_leaves': '0',
             'is_first_attempt': str(is_first_attempt),
-            'current_question': '0'
+            'current_question': ''
         }
         
-        # Cache settings differ based on attempt type
+        # Get first question
+        first_question = Question.objects.filter(exam_set=exam_set).order_by('section__order', 'section_order', 'part').first()
+        if first_question:
+            redis_data['current_question'] = str(first_question.id)
+        
         if is_first_attempt:
-            # First attempt: cache with expiry equal to exam duration + buffer
             redis_service.cache_attempt_state(
                 str(attempt.id),
                 redis_data,
-                exam_set.duration_minutes * 60 + 300  # duration + 5 min buffer
+                exam_set.duration_minutes * 60 + 300
             )
-            # Schedule auto-submit for first attempts
             redis_service.schedule_auto_submit(
                 str(attempt.id),
                 exam_set.duration_minutes
             )
-            messages.info(request, "This is your first attempt - you have strict time limits and browser monitoring.")
+            messages.info(request, "This is your first attempt - it will create a permanent record after grading.")
         else:
-            # Practice attempt: cache indefinitely (7 days)
             redis_service.cache_attempt_state(
                 str(attempt.id),
                 redis_data,
-                7 * 24 * 60 * 60  # 7 days
+                7 * 24 * 60 * 60
             )
-            messages.info(request, "Practice mode - take your time, no restrictions!")
+            messages.info(request, "Practice mode - no permanent record will be created.")
         
         return redirect('exams:exam_interface', pk=attempt.id)
 
 
 class ExamInterfaceView(LoginRequiredMixin, View):
-    """
-    View for taking an exam attempt.
-    First attempts have strict rules, practice attempts are unrestricted.
-    """
-    
     def get(self, request, pk):
-        """Display the current question for the attempt"""
         attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
         
-        # Check if attempt is still in progress
         if attempt.status != 'IN_PROGRESS':
-            return redirect('exams:exam_result', pk=attempt.id)
+            if attempt.is_first_attempt and not attempt.results_released:
+                return redirect('exams:student_pending_view', pk=attempt.id)
+            return redirect('exams:student_dashboard')
         
-        # Get questions and current state
-        questions = list(attempt.exam_set.questions.order_by('order'))
-        total_questions = len(questions)
+        # Get all questions organized by section
+        sections = attempt.exam_set.sections.prefetch_related('questions').order_by('order')
         
-        # Get current question index from Redis
+        # Build question list with metadata
+        all_questions = []
+        section_data = []
+        
+        for section in sections:
+            questions = list(section.questions.order_by('section_order', 'part'))
+            section_questions = []
+            
+            for q in questions:
+                answered = attempt.answers.filter(question=q).exists()
+                q_data = {
+                    'id': q.id,
+                    'display_number': q.display_number,
+                    'text': q.text,
+                    'type': q.question_type,
+                    'points': q.points,
+                    'answered': answered,
+                    'section_letter': section.letter,
+                    'question': q
+                }
+                section_questions.append(q_data)
+                all_questions.append(q_data)
+            
+            section_data.append({
+                'id': section.id,
+                'letter': section.letter,
+                'name': section.name,
+                'instructions': section.instructions,
+                'total_marks': section.total_marks,
+                'question_count': len(questions),
+                'completed_count': sum(1 for q in section_questions if q['answered']),
+                'questions': section_questions
+            })
+        
+        # Get current question from Redis or URL
         redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
-        current_index = int(redis_data.get('current_question', 0))
+        current_question_id = redis_data.get('current_question')
         
-        # Handle direct navigation via URL parameter
         if 'go_to' in request.GET:
-            go_to = int(request.GET.get('go_to'))
-            if 0 <= go_to < total_questions:
-                current_index = go_to
-                redis_data['current_question'] = str(current_index)
-                redis_service.cache_attempt_state(str(attempt.id), redis_data)
+            current_question_id = request.GET.get('go_to')
         
-        # Ensure index is valid
-        if current_index >= total_questions:
-            current_index = total_questions - 1
-        elif current_index < 0:
+        # Find current question
+        current_question_data = None
+        current_index = 0
+        
+        if current_question_id:
+            for i, q in enumerate(all_questions):
+                if str(q['id']) == current_question_id:
+                    current_question_data = q
+                    current_index = i
+                    break
+        
+        if not current_question_data and all_questions:
+            current_question_data = all_questions[0]
             current_index = 0
         
-        question = questions[current_index]
+        # Get the actual Question object
+        current_question = None
+        if current_question_data:
+            current_question = Question.objects.get(id=current_question_data['id'])
         
         # Get existing answer if any
         try:
-            existing_answer = Answer.objects.get(attempt=attempt, question=question)
-            form = AnswerForm(question=question, instance=existing_answer)
-        except Answer.DoesNotExist:
-            form = AnswerForm(question=question)
+            existing_answer = Answer.objects.get(attempt=attempt, question=current_question)
+            form = AnswerForm(question=current_question, instance=existing_answer)
+        except (Answer.DoesNotExist, AttributeError):
+            form = AnswerForm(question=current_question) if current_question else None
         
-        # Calculate time information based on attempt type
+        # Calculate time information
         if attempt.is_first_attempt:
-            # First attempt: show countdown timer
             time_remaining_seconds = attempt.time_remaining
             minutes = time_remaining_seconds // 60
             seconds = time_remaining_seconds % 60
             time_remaining_display = f"{minutes}:{seconds:02d}"
             time_elapsed_display = None
-            time_elapsed_seconds = 0
         else:
-            # Practice attempt: show elapsed time
             time_remaining_seconds = None
             time_remaining_display = None
             elapsed_seconds = int((timezone.now() - attempt.start_time).total_seconds())
             elapsed_minutes = elapsed_seconds // 60
             elapsed_seconds_remainder = elapsed_seconds % 60
             time_elapsed_display = f"{elapsed_minutes}:{elapsed_seconds_remainder:02d}"
-            time_elapsed_seconds = elapsed_seconds
         
         # Calculate progress
-        progress_percent = int((current_index / total_questions) * 100) if total_questions > 0 else 0
+        answered_count = attempt.answers.count()
+        progress_percent = int((answered_count / len(all_questions)) * 100) if all_questions else 0
         
-        # Get answered questions count
-        answered_count = attempt.answers.values('question').distinct().count()
-        unanswered_count = total_questions - answered_count
-        
-        # Get indices of answered questions for navigation highlighting
-        answered_indices = []
-        for i, q in enumerate(questions):
-            if attempt.answers.filter(question=q).exists():
-                answered_indices.append(i)
+        # Calculate marks summary
+        total_marks = attempt.exam_set.sections.aggregate(total=Sum('total_marks'))['total'] or 0
+        earned_marks = 0
+        for answer in attempt.answers.filter(is_correct=True):
+            earned_marks += answer.question.points
         
         context = {
             'attempt': attempt,
-            'question': question,
-            'questions': questions,
+            'sections': section_data,
+            'current_section': next((s for s in section_data if any(q['id'] == current_question_data['id'] for q in s['questions'])), None) if current_question_data else None,
+            'question': current_question,
+            'question_data': current_question_data,
+            'all_questions': all_questions,
             'current_index': current_index,
-            'total_questions': total_questions,
+            'total_questions': len(all_questions),
+            'previous_question': all_questions[current_index - 1] if current_index > 0 else None,
+            'next_question': all_questions[current_index + 1] if current_index < len(all_questions) - 1 else None,
             'form': form,
             'is_first_attempt': attempt.is_first_attempt,
             'progress_percent': progress_percent,
             'time_remaining_display': time_remaining_display,
             'time_remaining_seconds': time_remaining_seconds,
             'time_elapsed_display': time_elapsed_display,
-            'time_elapsed_seconds': time_elapsed_seconds,
-            'question_range': range(total_questions),
-            'unanswered_count': unanswered_count,
-            'answered_indices': answered_indices,
+            'answered_count': answered_count,
+            'total_marks': total_marks,
+            'earned_marks': earned_marks,
         }
         
         return render(request, 'exams/exam_interface.html', context)
     
     def post(self, request, pk):
-        """Handle answer submission and navigation"""
         attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
         
-        # Check if attempt is still in progress
         if attempt.status != 'IN_PROGRESS':
-            return redirect('exams:exam_result', pk=attempt.id)
+            return redirect('exams:student_dashboard')
         
-        # Handle browser leave tracking - ONLY for first attempts
+        # Handle browser leave tracking
         if request.POST.get('type') == 'browser_leave':
             if not attempt.is_first_attempt:
                 return JsonResponse({'status': 'ignored', 'reason': 'practice mode'})
@@ -312,26 +510,17 @@ class ExamInterfaceView(LoginRequiredMixin, View):
                 str(attempt.id),
                 {**redis_data, 'browser_leaves': str(leaves)}
             )
-            
-            # Check if exceeded limit (only for first attempts)
-            if leaves >= 3:
-                # You could trigger auto-submit here if needed
-                pass
-            
             return JsonResponse({'status': 'leave recorded', 'count': leaves})
         
-        # Get the question being answered
+        # Save answer
         question_id = request.POST.get('question_id')
         if not question_id:
             return redirect('exams:exam_interface', pk=attempt.id)
         
         question = get_object_or_404(Question, pk=question_id)
-        
-        # Validate and save answer
         form = AnswerForm(request.POST, question=question)
         
         if form.is_valid():
-            # Save or update the answer
             Answer.objects.update_or_create(
                 attempt=attempt,
                 question=question,
@@ -341,327 +530,465 @@ class ExamInterfaceView(LoginRequiredMixin, View):
                 }
             )
         
-        # Get current state from Redis
+        # Handle navigation
         redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
-        current_index = int(redis_data.get('current_question', 0))
-        total_questions = attempt.exam_set.questions.count()
         
-        # Handle navigation based on button clicked
         if 'go_to' in request.POST:
-            # Direct navigation to specific question
-            new_index = int(request.POST.get('go_to'))
-            if 0 <= new_index < total_questions:
-                redis_data['current_question'] = str(new_index)
-                redis_service.cache_attempt_state(str(attempt.id), redis_data)
-            
+            redis_data['current_question'] = request.POST.get('go_to')
+            redis_service.cache_attempt_state(str(attempt.id), redis_data)
             return redirect('exams:exam_interface', pk=attempt.id)
         
-        elif 'next' in request.POST:
-            # Next button clicked
-            if current_index < total_questions - 1:
-                redis_data['current_question'] = str(current_index + 1)
-                redis_service.cache_attempt_state(str(attempt.id), redis_data)
-            
+        elif 'next' in request.POST and request.POST.get('next_question_id'):
+            redis_data['current_question'] = request.POST.get('next_question_id')
+            redis_service.cache_attempt_state(str(attempt.id), redis_data)
             return redirect('exams:exam_interface', pk=attempt.id)
         
-        elif 'prev' in request.POST:
-            # Previous button clicked
-            if current_index > 0:
-                redis_data['current_question'] = str(current_index - 1)
-                redis_service.cache_attempt_state(str(attempt.id), redis_data)
-            
+        elif 'prev' in request.POST and request.POST.get('prev_question_id'):
+            redis_data['current_question'] = request.POST.get('prev_question_id')
+            redis_service.cache_attempt_state(str(attempt.id), redis_data)
             return redirect('exams:exam_interface', pk=attempt.id)
         
         elif 'submit' in request.POST:
-            # Submit button clicked - go to submission page
             return redirect('exams:exam_submit', pk=attempt.id)
         
-        # Default fallback - just reload the same page
         return redirect('exams:exam_interface', pk=attempt.id)
 
+
 class ExamSubmitView(LoginRequiredMixin, View):
-    """
-    Submit an exam attempt.
-    First attempts may go to grading queue, practice attempts are immediately complete.
-    """
     def get(self, request, pk):
         attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
         
-        # Don't allow if already submitted
         if attempt.status != 'IN_PROGRESS':
-            return redirect('exams:exam_result', pk=attempt.id)
+            return redirect('exams:student_dashboard')
         
+        answered_count = attempt.answers.count()
         total_questions = attempt.exam_set.questions.count()
-        answered_questions = attempt.answers.values('question').distinct().count()
-        unanswered_count = total_questions - answered_questions
-        
-        # Calculate time spent
-        time_spent = (timezone.now() - attempt.start_time).seconds // 60
+        unanswered_count = total_questions - answered_count
         
         context = {
             'attempt': attempt,
             'is_first_attempt': attempt.is_first_attempt,
-            'answered_count': answered_questions,
+            'answered_count': answered_count,
             'unanswered_count': unanswered_count,
             'total_questions': total_questions,
-            'time_spent': time_spent,
         }
-        
         return render(request, 'exams/exam_submit.html', context)
     
     def post(self, request, pk):
         attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
         
-        # Don't allow if already submitted
         if attempt.status != 'IN_PROGRESS':
-            return redirect('exams:exam_result', pk=attempt.id)
-        
-        is_auto_submit = 'auto_submit' in request.POST
+            return redirect('exams:student_dashboard')
         
         # Mark as submitted
         attempt.end_time = timezone.now()
-        
-        if is_auto_submit:
-            attempt.status = 'AUTO_SUBMITTED'
-        else:
-            attempt.status = 'SUBMITTED'
-        
-        # Only first attempts with text questions go to grading pending
-        if (attempt.is_first_attempt and 
-            attempt.exam_set.questions.filter(question_type=QUESTION_TYPE_TEXT).exists() and
-            not is_auto_submit):
-            attempt.status = 'GRADING_PENDING'
-        
+        attempt.status = 'SUBMITTED'
         attempt.save()
+        
+        # Auto-grade MCQ answers
+        for answer in attempt.answers.filter(question__question_type='MCQ'):
+            answer.save()  # This triggers auto-grading in Answer.save()
         
         # Clean up Redis
         redis_service.delete_attempt_state(str(attempt.id))
-        
-        # Clear auto-submit only for first attempts
         if attempt.is_first_attempt:
             redis_service.clear_auto_submit(str(attempt.id))
         
-        # Set appropriate message
         if attempt.is_first_attempt:
-            if attempt.status == 'GRADING_PENDING':
-                messages.success(request, "Exam submitted successfully! Your text answers will be graded soon.")
-            else:
-                messages.success(request, "First attempt completed! Check your results below.")
+            messages.success(
+                request,
+                "✅ Exam submitted successfully! Your answers have been saved. "
+                "Results will be available once reviewed by your teacher."
+            )
+            return redirect('exams:student_pending_view', pk=attempt.id)
         else:
-            messages.success(request, "Practice attempt completed! You can review your answers below.")
+            messages.info(request, "Practice attempt completed. No permanent record was created.")
+            return redirect('exams:student_dashboard')
+
+
+# ==================== STUDENT VIEWS ====================
+
+class StudentDashboardView(LoginRequiredMixin, View):
+    template_name = 'exams/student_dashboard.html'
+    
+    def get(self, request):
+        # Get permanent records (first attempts that are graded and released)
+        records = ExamRecord.objects.filter(
+            user=request.user
+        ).select_related('exam_set').order_by('-taken_at')
         
-        return redirect('exams:exam_result', pk=attempt.id)
+        # Get pending first attempts
+        pending_attempts = ExamAttempt.objects.filter(
+            user=request.user,
+            is_first_attempt=True,
+            status='SUBMITTED',
+            results_released=False
+        ).select_related('exam_set')
+        
+        # Get recent practice attempts
+        practice_attempts = ExamAttempt.objects.filter(
+            user=request.user,
+            is_first_attempt=False
+        ).select_related('exam_set').order_by('-end_time')[:5]
+        
+        context = {
+            'records': records,
+            'pending_attempts': pending_attempts,
+            'practice_attempts': practice_attempts,
+            'pending_count': pending_attempts.count(),
+        }
+        return render(request, self.template_name, context)
 
 
-class GradingDashboardView(LoginRequiredMixin, ListView):
+class StudentPendingView(LoginRequiredMixin, DetailView):
     model = ExamAttempt
-    template_name = 'exams/grading_dashboard.html'
-    context_object_name = 'pending_attempts'
+    template_name = 'exams/student_pending.html'
+    context_object_name = 'attempt'
+    
+    def get_queryset(self):
+        return ExamAttempt.objects.filter(user=self.request.user, is_first_attempt=True)
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        attempt = self.object
+        
+        if attempt.end_time:
+            time_diff = timezone.now() - attempt.end_time
+            hours_pending = time_diff.total_seconds() / 3600
+            context['hours_pending'] = round(hours_pending, 1)
+        
+        # Get queue position (simplified - just for feedback)
+        earlier_count = ExamAttempt.objects.filter(
+            exam_set__creator=attempt.exam_set.creator,
+            status='SUBMITTED',
+            end_time__lt=attempt.end_time
+        ).count()
+        context['queue_position'] = earlier_count + 1
+        
+        return context
 
+
+class StudentRecordView(LoginRequiredMixin, DetailView):
+    model = ExamRecord
+    template_name = 'exams/student_record.html'
+    context_object_name = 'record'
+    
+    def get_queryset(self):
+        return ExamRecord.objects.filter(user=self.request.user)
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        record = self.object
+        
+        answers = record.answers.all().order_by('order')
+        
+        # Group by section (if section info is stored)
+        # For now, just pass all answers
+        correct_count = answers.filter(is_correct=True).count()
+        total_questions = answers.count()
+        
+        context.update({
+            'answers': answers,
+            'correct_count': correct_count,
+            'incorrect_count': total_questions - correct_count,
+            'total_questions': total_questions,
+            'score_percentage': record.score_percentage,
+            'grade_letter': self.get_grade_letter(record.score_percentage),
+            'performance_level': self.get_performance_level(record.score_percentage),
+        })
+        
+        return context
+    
+    def get_grade_letter(self, percentage):
+        if percentage >= 90: return 'A'
+        elif percentage >= 80: return 'B'
+        elif percentage >= 70: return 'C'
+        elif percentage >= 60: return 'D'
+        else: return 'F'
+    
+    def get_performance_level(self, percentage):
+        if percentage >= 90: return 'Excellent'
+        elif percentage >= 80: return 'Very Good'
+        elif percentage >= 70: return 'Good'
+        elif percentage >= 60: return 'Fair'
+        else: return 'Needs Improvement'
+
+
+# ==================== SETTER VIEWS ====================
+
+class SetterDashboardView(LoginRequiredMixin, View):
+    template_name = 'exams/setter_dashboard.html'
+    
+    def get(self, request):
+        if request.user.profile.role != 'setter' and not request.user.is_staff:
+            messages.error(request, "Access denied. Setters only.")
+            return redirect('dashboard')
+        
+        all_attempts = ExamAttempt.objects.filter(
+            exam_set__creator=request.user
+        ).select_related(
+            'user', 'exam_set', 'record', 'released_by'
+        ).order_by('-end_time')
+        
+        # Statistics
+        stats = {
+            'total_attempts': all_attempts.count(),
+            'first_attempts': all_attempts.filter(is_first_attempt=True).count(),
+            'practice_attempts': all_attempts.filter(is_first_attempt=False).count(),
+            'submitted': all_attempts.filter(status='SUBMITTED').count(),
+            'graded': all_attempts.filter(status='GRADED').count(),
+            'pending_grading': all_attempts.filter(status='GRADING_PENDING').count(),
+            'results_released': all_attempts.filter(results_released=True).count(),
+        }
+        
+        pending_release = all_attempts.filter(
+            status='SUBMITTED',
+            results_released=False
+        ).count()
+        
+        # Filtering
+        status_filter = request.GET.get('status', 'all')
+        if status_filter == 'submitted':
+            attempts = all_attempts.filter(status='SUBMITTED')
+        elif status_filter == 'graded':
+            attempts = all_attempts.filter(status='GRADED')
+        elif status_filter == 'pending':
+            attempts = all_attempts.filter(status='GRADING_PENDING')
+        elif status_filter == 'released':
+            attempts = all_attempts.filter(results_released=True)
+        elif status_filter == 'unreleased':
+            attempts = all_attempts.filter(results_released=False, status='GRADED')
+        else:
+            attempts = all_attempts
+        
+        # Search
+        search_query = request.GET.get('search', '')
+        if search_query:
+            attempts = attempts.filter(
+                Q(user__username__icontains=search_query) |
+                Q(user__email__icontains=search_query) |
+                Q(user__first_name__icontains=search_query) |
+                Q(user__last_name__icontains=search_query) |
+                Q(exam_set__title__icontains=search_query)
+            )
+        
+        # Pagination
+        paginator = Paginator(attempts, 20)
+        page = request.GET.get('page', 1)
+        attempts_page = paginator.get_page(page)
+        
+        context = {
+            'attempts': attempts_page,
+            'stats': stats,
+            'pending_release': pending_release,
+            'current_filters': {
+                'status': status_filter,
+                'search': search_query,
+            },
+            'is_paginated': attempts_page.has_other_pages(),
+        }
+        
+        return render(request, self.template_name, context)
+
+
+class SetterAttemptDetailView(LoginRequiredMixin, DetailView):
+    model = ExamAttempt
+    template_name = 'exams/setter_attempt_detail.html'
+    context_object_name = 'attempt'
+    
     def get_queryset(self):
         return ExamAttempt.objects.filter(
-            status='GRADING_PENDING',
             exam_set__creator=self.request.user
-        ).order_by('-end_time')
+        ).select_related('user', 'exam_set', 'record')
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        attempt = self.object
+        
+        # Get answers with questions
+        answers = attempt.answers.select_related('question').order_by('question__section__order', 'question__section_order')
+        context['answers'] = answers
+        
+        # Calculate duration
+        if attempt.end_time and attempt.start_time:
+            duration = (attempt.end_time - attempt.start_time).total_seconds() / 60
+            context['duration_minutes'] = round(duration, 1)
+        
+        return context
 
 
-class GradingInterfaceView(LoginRequiredMixin, View):
-    template_name = 'exams/grading_interface.html'
+class SetterReleaseResultsView(LoginRequiredMixin, View):
+    template_name = 'exams/setter_release_results.html'
     
     def get(self, request, pk):
         attempt = get_object_or_404(ExamAttempt, pk=pk)
         
-        # Only allow grading by the exam set creator
         if attempt.exam_set.creator != request.user:
-            messages.error(request, "You don't have permission to grade this attempt")
-            return redirect('exams:grading_dashboard')
+            messages.error(request, "You don't have permission to release these results")
+            return redirect('exams:setter_dashboard')
         
-        text_questions = attempt.exam_set.questions.filter(question_type=QUESTION_TYPE_TEXT)
-        text_answers = Answer.objects.filter(
-            attempt=attempt,
-            question__in=text_questions
-        ).select_related('question')
-        
-        redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
-        current_index = int(redis_data.get('grading_index', 0))
-        
-        if text_answers and current_index < len(text_answers):
-            current_answer = text_answers[current_index]
-            form = GradingForm(initial={
-                'is_correct': True,
-                'feedback': ''
-            })
-        else:
-            current_answer = None
-            form = None
+        answers = attempt.answers.select_related('question').order_by('question__section__order', 'question__section_order')
         
         context = {
             'attempt': attempt,
-            'answers': text_answers,
-            'current_answer': current_answer,
-            'current_index': current_index,
-            'form': form,
-            'total_questions': len(text_answers)
+            'answers': answers,
+            'student': attempt.user,
+            'exam_set': attempt.exam_set,
         }
         return render(request, self.template_name, context)
     
     def post(self, request, pk):
         attempt = get_object_or_404(ExamAttempt, pk=pk)
         
-        # Only allow grading by the exam set creator
         if attempt.exam_set.creator != request.user:
-            messages.error(request, "You don't have permission to grade this attempt")
-            return redirect('exams:grading_dashboard')
+            messages.error(request, "Permission denied")
+            return redirect('exams:setter_dashboard')
         
-        answer = get_object_or_404(Answer, pk=request.POST.get('answer_id'))
-        form = GradingForm(request.POST)
+        action = request.POST.get('action')
         
-        if form.is_valid():
-            Grading.objects.update_or_create(
-                attempt=attempt,
-                question=answer.question,
-                defaults={
-                    'is_correct': form.cleaned_data['is_correct'],
-                    'feedback': form.cleaned_data['feedback'],
-                    'graded_by': request.user
-                }
+        if action == 'release':
+            # Process each answer's grading
+            total_points = 0
+            earned_points = 0
+            
+            for answer in attempt.answers.all():
+                is_correct = request.POST.get(f'q_{answer.id}_correct') == 'true'
+                feedback = request.POST.get(f'feedback_{answer.id}', '')
+                
+                # Update answer
+                answer.is_correct = is_correct
+                answer.save()
+                
+                # Save grading
+                Grading.objects.update_or_create(
+                    attempt=attempt,
+                    question=answer.question,
+                    defaults={
+                        'is_correct': is_correct,
+                        'feedback': feedback,
+                        'graded_by': request.user,
+                        'grading_source': 'TEACHER_REVIEW'
+                    }
+                )
+                
+                total_points += answer.question.points
+                if is_correct:
+                    earned_points += answer.question.points
+            
+            # If first attempt, create permanent record
+            if attempt.is_first_attempt:
+                score_percentage = (earned_points / total_points * 100) if total_points > 0 else 0
+                
+                record = ExamRecord.objects.create(
+                    user=attempt.user,
+                    exam_set=attempt.exam_set,
+                    title=attempt.exam_set.title,
+                    description=attempt.exam_set.description,
+                    total_questions=attempt.exam_set.questions.count(),
+                    total_points=total_points,
+                    earned_points=earned_points,
+                    score_percentage=score_percentage,
+                    duration_minutes=int((attempt.end_time - attempt.start_time).total_seconds() / 60),
+                )
+                
+                # Create record answers
+                for idx, answer in enumerate(attempt.answers.order_by('question__section__order', 'question__section_order'), 1):
+                    grading = Grading.objects.filter(attempt=attempt, question=answer.question).first()
+                    ExamRecordAnswer.objects.create(
+                        record=record,
+                        question_text=answer.question.text,
+                        question_type=answer.question.question_type,
+                        points=answer.question.points,
+                        student_answer=answer.text_answer or answer.mcq_answer,
+                        is_correct=answer.is_correct,
+                        earned_points=answer.question.points if answer.is_correct else 0,
+                        teacher_feedback=grading.feedback if grading else '',
+                        feedback_from=request.user,
+                        order=idx
+                    )
+                
+                attempt.record = record
+            
+            # Mark as released
+            attempt.results_released = True
+            attempt.released_at = timezone.now()
+            attempt.released_by = request.user
+            attempt.release_notes = request.POST.get('release_notes', '')
+            attempt.status = 'GRADED'
+            attempt.save()
+            
+            messages.success(
+                request,
+                f"✅ Results released for {attempt.user.username}. Student can now view their report."
             )
             
-            text_answers = Answer.objects.filter(
-                attempt=attempt,
-                question__question_type=QUESTION_TYPE_TEXT
-            ).order_by('question__order')
-            
-            total_questions = text_answers.count()
-            redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
-            current_index = int(redis_data.get('grading_index', 0))
-            
-            if 'next' in request.POST and current_index < total_questions - 1:
-                redis_data['grading_index'] = str(current_index + 1)
-                redis_service.cache_attempt_state(str(attempt.id), redis_data)
-                return redirect('exams:grading_interface', pk=attempt.id)
-            elif 'prev' in request.POST and current_index > 0:
-                redis_data['grading_index'] = str(current_index - 1)
-                redis_service.cache_attempt_state(str(attempt.id), redis_data)
-                return redirect('exams:grading_interface', pk=attempt.id)
-            
-            return redirect('exams:grading_submit', pk=attempt.id)
+        elif action == 'save_draft':
+            # Save feedback but don't release
+            for answer in attempt.answers.filter(question__question_type='TEXT'):
+                feedback = request.POST.get(f'feedback_{answer.id}', '')
+                if feedback:
+                    Grading.objects.update_or_create(
+                        attempt=attempt,
+                        question=answer.question,
+                        defaults={
+                            'feedback': feedback,
+                            'graded_by': request.user,
+                            'grading_source': 'TEACHER_REVIEW'
+                        }
+                    )
+            messages.info(request, "Feedback saved as draft. Results not yet released.")
+            return redirect('exams:setter_release_results', pk=attempt.id)
         
-        return redirect('exams:grading_interface', pk=attempt.id)
+        return redirect('exams:setter_dashboard')
 
 
-class GradingSubmitView(LoginRequiredMixin, View):
-    def post(self, request, pk):
-        attempt = get_object_or_404(ExamAttempt, pk=pk)
-        
-        # Only allow grading by the exam set creator
-        if attempt.exam_set.creator != request.user:
-            messages.error(request, "You don't have permission to grade this attempt")
-            return redirect('exams:grading_dashboard')
-        
-        total_points = 0
-        earned_points = 0
-        
-        for answer in attempt.answers.all():
-            question = answer.question
-            total_points += question.points
-            
-            if question.question_type == QUESTION_TYPE_MCQ:
-                if answer.is_correct:
-                    earned_points += question.points
-            elif question.question_type == QUESTION_TYPE_TEXT:
-                grading = Grading.objects.filter(
-                    attempt=attempt,
-                    question=question
-                ).first()
-                if grading and grading.is_correct:
-                    earned_points += question.points
-        
-        attempt.final_score = (earned_points / total_points * 100) if total_points > 0 else 0
-        attempt.status = 'GRADED'
-        attempt.graded_at = timezone.now()
-        
-        if attempt.is_first_attempt:
-            attempt.assessment_hash = attempt.generate_assessment_hash()
-        
-        attempt.save()
-        
-        redis_service.delete_attempt_state(str(attempt.id))
-        messages.success(request, "Grading completed successfully!")
-        
-        return redirect('exams:exam_result', pk=attempt.id)
+# ==================== LEGACY VIEWS (for backward compatibility) ====================
 
-
-class ExamResultView(LoginRequiredMixin, DetailView):
-    model = ExamAttempt
-    template_name = 'exams/exam_result.html'
-    context_object_name = 'attempt'
+class QuestionCreateView(LoginRequiredMixin, CreateView):
+    template_name = 'exams/question_form.html'
     
-    def get_queryset(self):
-        # Users can only see their own results, but setters can see results for their exams
-        if self.request.user.profile.role == 'setter':
-            return ExamAttempt.objects.filter(exam_set__creator=self.request.user)
-        return ExamAttempt.objects.filter(user=self.request.user)
+    def get_form_class(self):
+        question_type = self.request.GET.get('type')
+        if question_type == QUESTION_TYPE_MCQ:
+            return MCQQuestionForm
+        return TextQuestionForm
     
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        attempt = self.object
-        
-        answers = attempt.answers.select_related('question').order_by('question__order')
-        context['answers'] = answers
-        
-        correct_answers = 0
-        incorrect_answers = 0
-        
-        for answer in answers:
-            if answer.is_correct:
-                correct_answers += 1
-            else:
-                incorrect_answers += 1
-        
-        context['correct_answers'] = correct_answers
-        context['incorrect_answers'] = incorrect_answers
-        
-        # Get corrections for display
-        corrections = Correction.objects.filter(
-            exam_set=attempt.exam_set,
-            question__in=[a.question for a in answers]
-        ).select_related('question')
-        context['corrections'] = corrections
-        
-        context['debug_info'] = {
-            'submission_time': attempt.end_time,
-            'grading_time': attempt.graded_at,
-            'is_auto_submitted': attempt.status == 'AUTO_SUBMITTED',
-            'answer_count': answers.count(),
-            'first_attempt': attempt.is_first_attempt,
-        }
-        
-        return context
-
-
-class ExamResultListView(LoginRequiredMixin, ListView):
-    model = ExamAttempt
-    template_name = 'exams/exam_result_list.html'
-    context_object_name = 'attempts'
-    
-    def get_queryset(self):
-        return ExamAttempt.objects.filter(user=self.request.user).order_by('-start_time')
-
-
-class CorrectionCreateView(LoginRequiredMixin, CreateView):
-    model = Correction
-    form_class = CorrectionForm
-    template_name = 'exams/correction_form.html'
+    def get_template_names(self):
+        question_type = self.request.GET.get('type')
+        if question_type == QUESTION_TYPE_MCQ:
+            return ['exams/mcq_question_form.html']
+        return ['exams/text_question_form.html']
     
     def form_valid(self, form):
-        exam_set = get_object_or_404(ExamSet, pk=self.kwargs['exam_set_id'])
-        form.instance.exam_set = exam_set
+        form.instance.exam_set = get_object_or_404(ExamSet, pk=self.kwargs['exam_set_id'])
         form.instance.created_by = self.request.user
         return super().form_valid(form)
     
     def get_success_url(self):
         return reverse('exams:exam_set_detail', kwargs={'pk': self.kwargs['exam_set_id']})
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['exam_set'] = get_object_or_404(ExamSet, pk=self.kwargs['exam_set_id'])
+        return context
+
+
+class QuestionUpdateView(LoginRequiredMixin, UpdateView):
+    model = Question
+    template_name = 'exams/question_form.html'
+    
+    def get_form_class(self):
+        if self.object.question_type == QUESTION_TYPE_MCQ:
+            return MCQQuestionForm
+        return TextQuestionForm
+    
+    def get_template_names(self):
+        if self.object.question_type == QUESTION_TYPE_MCQ:
+            return ['exams/mcq_question_form.html']
+        return ['exams/text_question_form.html']
+    
+    def get_success_url(self):
+        return reverse('exams:exam_set_detail', kwargs={'pk': self.object.exam_set.id})
 
 
 def add_mcq_question(request, set_id):
@@ -699,32 +1026,171 @@ def add_text_question(request, set_id):
     })
 
 
-def edit_question(request, set_id, question_id):
-    exam_set = get_object_or_404(ExamSet, id=set_id)
-    question = get_object_or_404(Question, id=question_id, exam_set=exam_set)
+# ==================== GRADING VIEWS ====================
+
+class GradingDashboardView(LoginRequiredMixin, ListView):
+    model = ExamAttempt
+    template_name = 'exams/grading_dashboard.html'
+    context_object_name = 'pending_attempts'
     
-    if question.question_type == 'MCQ':
-        form_class = MCQQuestionForm
-        template = 'exams/mcq_question_form.html'
-        initial = {
-            'choices': json.dumps(question.choices),
-            'correct_choice': question.correct_choice
+    def get_queryset(self):
+        return ExamAttempt.objects.filter(
+            status='GRADING_PENDING',
+            exam_set__creator=self.request.user
+        ).order_by('-end_time')
+
+
+class GradingInterfaceView(LoginRequiredMixin, View):
+    template_name = 'exams/grading_interface.html'
+    
+    def get(self, request, pk):
+        attempt = get_object_or_404(ExamAttempt, pk=pk)
+        
+        if attempt.exam_set.creator != request.user:
+            messages.error(request, "You don't have permission to grade this attempt")
+            return redirect('exams:grading_dashboard')
+        
+        text_questions = attempt.exam_set.questions.filter(question_type=QUESTION_TYPE_TEXT)
+        text_answers = Answer.objects.filter(
+            attempt=attempt,
+            question__in=text_questions
+        ).select_related('question')
+        
+        redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
+        current_index = int(redis_data.get('grading_index', 0))
+        
+        if text_answers and current_index < len(text_answers):
+            current_answer = text_answers[current_index]
+            auto_grade = Grading.objects.filter(
+                attempt=attempt,
+                question=current_answer.question,
+                grading_source='AUTO'
+            ).first()
+            
+            initial = {
+                'is_correct': auto_grade.is_correct if auto_grade else True,
+                'feedback': auto_grade.feedback if auto_grade else ''
+            }
+            form = GradingForm(initial=initial)
+        else:
+            current_answer = None
+            form = None
+        
+        context = {
+            'attempt': attempt,
+            'answers': text_answers,
+            'current_answer': current_answer,
+            'current_index': current_index,
+            'form': form,
+            'total_questions': len(text_answers),
+            'auto_grade': auto_grade if current_answer else None
         }
-    else:
-        form_class = TextQuestionForm
-        template = 'exams/text_question_form.html'
-        initial = {}
+        return render(request, self.template_name, context)
     
-    if request.method == 'POST':
-        form = form_class(request.POST, instance=question)
+    def post(self, request, pk):
+        attempt = get_object_or_404(ExamAttempt, pk=pk)
+        
+        if attempt.exam_set.creator != request.user:
+            messages.error(request, "You don't have permission to grade this attempt")
+            return redirect('exams:grading_dashboard')
+        
+        answer = get_object_or_404(Answer, pk=request.POST.get('answer_id'))
+        form = GradingForm(request.POST)
+        
         if form.is_valid():
-            form.save()
-            return redirect('exams:exam_set_detail', pk=exam_set.id)
-    else:
-        form = form_class(instance=question, initial=initial)
+            Grading.objects.update_or_create(
+                attempt=attempt,
+                question=answer.question,
+                defaults={
+                    'is_correct': form.cleaned_data['is_correct'],
+                    'feedback': form.cleaned_data['feedback'],
+                    'graded_by': request.user,
+                    'grading_source': 'TEACHER_REVIEW'
+                }
+            )
+            
+            answer.is_correct = form.cleaned_data['is_correct']
+            answer.save()
+            
+            text_answers = Answer.objects.filter(
+                attempt=attempt,
+                question__question_type=QUESTION_TYPE_TEXT
+            ).order_by('question__order')
+            
+            total_questions = text_answers.count()
+            redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
+            current_index = int(redis_data.get('grading_index', 0))
+            
+            if 'next' in request.POST and current_index < total_questions - 1:
+                redis_data['grading_index'] = str(current_index + 1)
+                redis_service.cache_attempt_state(str(attempt.id), redis_data)
+                return redirect('exams:grading_interface', pk=attempt.id)
+            elif 'prev' in request.POST and current_index > 0:
+                redis_data['grading_index'] = str(current_index - 1)
+                redis_service.cache_attempt_state(str(attempt.id), redis_data)
+                return redirect('exams:grading_interface', pk=attempt.id)
+            
+            return redirect('exams:grading_submit', pk=attempt.id)
+        
+        return redirect('exams:grading_interface', pk=attempt.id)
+
+
+class GradingSubmitView(LoginRequiredMixin, View):
+    def post(self, request, pk):
+        attempt = get_object_or_404(ExamAttempt, pk=pk)
+        
+        if attempt.exam_set.creator != request.user:
+            messages.error(request, "You don't have permission to grade this attempt")
+            return redirect('exams:grading_dashboard')
+        
+        # Calculate final score
+        total_points = 0
+        earned_points = 0
+        
+        for answer in attempt.answers.all():
+            total_points += answer.question.points
+            if answer.is_correct:
+                earned_points += answer.question.points
+        
+        attempt.final_score = (earned_points / total_points * 100) if total_points > 0 else 0
+        attempt.status = 'GRADED'
+        attempt.graded_at = timezone.now()
+        attempt.save()
+        
+        redis_service.delete_attempt_state(str(attempt.id))
+        messages.success(request, "Grading completed successfully!")
+        
+        return redirect('exams:exam_result', pk=attempt.id)
+
+
+class ExamResultView(LoginRequiredMixin, DetailView):
+    model = ExamAttempt
+    template_name = 'exams/exam_result.html'
+    context_object_name = 'attempt'
     
-    return render(request, template, {
-        'form': form,
-        'exam_set': exam_set,
-        'question': question
-    })
+    def get_queryset(self):
+        if self.request.user.profile.role == 'setter':
+            return ExamAttempt.objects.filter(exam_set__creator=self.request.user)
+        return ExamAttempt.objects.filter(user=self.request.user)
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        attempt = self.object
+        
+        answers = attempt.answers.select_related('question').order_by('question__order')
+        context['answers'] = answers
+        
+        correct_answers = answers.filter(is_correct=True).count()
+        context['correct_answers'] = correct_answers
+        context['incorrect_answers'] = answers.count() - correct_answers
+        
+        return context
+
+
+class ExamResultListView(LoginRequiredMixin, ListView):
+    model = ExamAttempt
+    template_name = 'exams/exam_result_list.html'
+    context_object_name = 'attempts'
+    
+    def get_queryset(self):
+        return ExamAttempt.objects.filter(user=self.request.user).order_by('-start_time')

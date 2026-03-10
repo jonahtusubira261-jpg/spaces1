@@ -1,0 +1,108 @@
+<!-- templates/study/passpaper_detail.html -->
+{% extends "base.html" %}
+
+{% block title %}{{ paper.title }} | Spaces{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto px-4 py-8">
+    <!-- Back link -->
+    <a href="{% url 'study:passpaper_list' %}" class="text-blue-600 hover:underline mb-4 inline-block">
+        ← Back to Past Papers
+    </a>
+    
+    <!-- Paper Header -->
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+        <div class="bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-4 text-white">
+            <h1 class="text-2xl font-bold">{{ paper.title }}</h1>
+            <p class="text-blue-100">{{ paper.subject.name }} - {{ paper.year }} {{ paper.get_term_display }}</p>
+        </div>
+        
+        <div class="p-6">
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                <div>
+                    <span class="text-sm text-gray-500">Subject</span>
+                    <p class="font-semibold">{{ paper.subject.name }}</p>
+                </div>
+                <div>
+                    <span class="text-sm text-gray-500">Year</span>
+                    <p class="font-semibold">{{ paper.year }}</p>
+                </div>
+                <div>
+                    <span class="text-sm text-gray-500">Term</span>
+                    <p class="font-semibold">{{ paper.get_term_display }}</p>
+                </div>
+                <div>
+                    <span class="text-sm text-gray-500">Level</span>
+                    <p class="font-semibold">{{ paper.education_level.name }}</p>
+                </div>
+            </div>
+            
+            <div class="mb-6">
+                <span class="text-sm text-gray-500">Description</span>
+                <p class="mt-1">{{ paper.description|default:"No description provided." }}</p>
+            </div>
+            
+            <div class="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center">
+                        <svg class="w-5 h-5 text-gray-500 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                        </svg>
+                        {{ paper.view_count }} views
+                    </div>
+                    <div class="flex items-center">
+                        <svg class="w-5 h-5 text-gray-500 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                        </svg>
+                        {{ paper.download_count }} downloads
+                    </div>
+                </div>
+                
+                <a href="{% url 'study:download_passpaper' paper.id %}" 
+                   class="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition flex items-center"
+                   onclick="return confirm('Download this past paper?')">
+                    <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    Download Paper
+                </a>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Preview (if PDF) -->
+    {% if paper.file and paper.file.format == 'pdf' %}
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+        <div class="px-6 py-3 bg-gray-50 border-b">
+            <h2 class="font-semibold">Preview</h2>
+        </div>
+        <div class="p-6">
+            <iframe src="{{ paper.file_url }}#view=FitH" 
+                    class="w-full h-96 border rounded"
+                    title="PDF Preview"></iframe>
+        </div>
+    </div>
+    {% endif %}
+    
+    <!-- Related Papers -->
+    {% if related_papers %}
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-3 bg-gray-50 border-b">
+            <h2 class="font-semibold">Related Past Papers</h2>
+        </div>
+        <div class="p-6">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {% for related in related_papers %}
+                <a href="{% url 'study:passpaper_detail' related.id %}" class="block p-4 border rounded hover:shadow transition">
+                    <span class="text-sm text-gray-500">{{ related.year }}</span>
+                    <h3 class="font-semibold">{{ related.title|truncatechars:40 }}</h3>
+                    <span class="text-xs text-blue-600 mt-2 inline-block">View →</span>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

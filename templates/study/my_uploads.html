@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}My Uploads | Spaces{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 py-8">
+    <div class="flex justify-between items-center mb-6">
+        <h1 class="text-2xl font-bold">My Uploaded Papers</h1>
+        <a href="{% url 'study:upload_passpaper' %}" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+            + Upload New
+        </a>
+    </div>
+    
+    <!-- Stats -->
+    <div class="grid grid-cols-3 gap-4 mb-6">
+        <div class="bg-white rounded-lg shadow p-4">
+            <div class="text-sm text-gray-500">Total Papers</div>
+            <div class="text-2xl font-bold">{{ papers.count }}</div>
+        </div>
+        <div class="bg-white rounded-lg shadow p-4">
+            <div class="text-sm text-gray-500">Total Downloads</div>
+            <div class="text-2xl font-bold">{{ total_downloads }}</div>
+        </div>
+        <div class="bg-white rounded-lg shadow p-4">
+            <div class="text-sm text-gray-500">Total Views</div>
+            <div class="text-2xl font-bold">{{ total_views }}</div>
+        </div>
+    </div>
+    
+    <!-- Papers List -->
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+        <table class="min-w-full">
+            <thead class="bg-gray-50">
+                <tr>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Title</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Subject</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Year</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Downloads</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Views</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-200">
+                {% for paper in papers %}
+                <tr class="hover:bg-gray-50">
+                    <td class="px-6 py-4">
+                        <a href="{% url 'study:passpaper_detail' paper.id %}" class="text-blue-600 hover:underline">
+                            {{ paper.title|truncatechars:40 }}
+                        </a>
+                    </td>
+                    <td class="px-6 py-4">{{ paper.subject.name }}</td>
+                    <td class="px-6 py-4">{{ paper.year }}</td>
+                    <td class="px-6 py-4">{{ paper.download_count }}</td>
+                    <td class="px-6 py-4">{{ paper.view_count }}</td>
+                    <td class="px-6 py-4">
+                        {% if paper.is_public %}
+                        <span class="px-2 py-1 text-xs bg-green-100 text-green-800 rounded">Public</span>
+                        {% else %}
+                        <span class="px-2 py-1 text-xs bg-gray-100 text-gray-800 rounded">Private</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-6 py-4">
+                        <a href="{% url 'study:passpaper_update' paper.id %}" class="text-blue-600 hover:text-blue-900 mr-2">Edit</a>
+                        <a href="{% url 'study:passpaper_delete' paper.id %}" class="text-red-600 hover:text-red-900">Delete</a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="px-6 py-8 text-center text-gray-500">
+                        You haven't uploaded any papers yet.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+    <!-- Pagination -->
+    {% if is_paginated %}
+    <div class="mt-4 flex justify-center">
+        <div class="flex gap-2">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}" class="px-4 py-2 border rounded">&larr;</a>
+            {% endif %}
+            <span class="px-4 py-2 bg-blue-600 text-white rounded">{{ page_obj.number }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}" class="px-4 py-2 border rounded">&rarr;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -165,3 +165,82 @@ class ResourceBookmark(models.Model):
     @property
     def uid(self):
         return f"{UIDPrefix.BOOKMARK}-{str(self.id)[:7]}"
+
+
+
+class PassPaper(models.Model):
+    """
+    Past exam papers for student practice and reference
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    
+    # File storage on Cloudinary
+    file = CloudinaryField(
+        'file',
+        resource_type='auto',  # Auto-detect PDF, TXT, etc.
+        folder='pass_papers/',
+        null=True,
+        blank=True
+    )
+    
+    # Metadata
+    subject = models.ForeignKey(Subject, on_delete=models.CASCADE)
+    education_level = models.ForeignKey(EducationLevel, on_delete=models.CASCADE)
+    year = models.IntegerField(help_text="Year of the exam")
+    term = models.CharField(max_length=20, choices=[
+        ('TERM1', 'Term 1'),
+        ('TERM2', 'Term 2'),
+        ('TERM3', 'Term 3'),
+        ('YEARLY', 'Yearly'),
+    ], default='YEARLY')
+    
+    # Paper type
+    paper_type = models.CharField(max_length=20, choices=[
+        ('QUESTION', 'Question Paper'),
+        ('MARKING_SCHEME', 'Marking Scheme'),
+        ('BOTH', 'Question Paper + Marking Scheme'),
+    ], default='QUESTION')
+    
+    # Statistics
+    download_count = models.PositiveIntegerField(default=0)
+    view_count = models.PositiveIntegerField(default=0)
+    
+    # Timestamps
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    # Access control
+    is_public = models.BooleanField(default=True)
+    requires_credits = models.PositiveIntegerField(default=0)
+    
+    class Meta:
+        ordering = ['-year', 'subject__name']
+    
+    def __str__(self):
+        return f"{self.subject.name} - {self.year} ({self.get_term_display()})"
+    
+    @property
+    def uid(self):
+        return f"pp-{str(self.id)[:7]}"
+    
+    @property
+    def file_url(self):
+        """Get optimized Cloudinary URL"""
+        if self.file:
+            return self.file.url
+        return None
+    
+    @property
+    def thumbnail_url(self):
+        """Generate thumbnail for PDFs"""
+        if self.file and self.file.resource_type == 'raw' and self.file.format == 'pdf':
+            # Cloudinary can generate PDF thumbnails
+            return self.file.build_url(format='jpg', page=1, width=200, height=280, crop='fill')
+        return None
+    
+    def increment_download(self):
+        self.download_count += 1
+        self.save(update_fields=['download_count'])        
