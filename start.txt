@@ -1,0 +1,6 @@
+# For Git Bash / MINGW64
+export PYTHONIOENCODING=utf-8
+export PYTHONUTF8=1
+
+# Then run your commands
+daphne -b 127.0.0.1 -p 8000 classroom.asgi:application

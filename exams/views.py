@@ -211,10 +211,17 @@ def delete_section(request, section_id):
 
 # ==================== QUESTION MANAGEMENT ====================
 
+
 @login_required
 def add_question_to_section(request, section_id):
     section = get_object_or_404(ExamSection, id=section_id, exam_set__creator=request.user)
-    question_type = request.GET.get('type', 'MCQ')
+    question_type = request.GET.get('type', 'TEXT')  # Default to TEXT
+    
+    print(f"\n🔧 ADDING QUESTION TO SECTION:")
+    print(f"   Section ID: {section_id}")
+    print(f"   Section: {section.letter} - {section.name}")
+    print(f"   Exam Set: {section.exam_set.title}")
+    print(f"   Question Type: {question_type}")
     
     if question_type == 'MCQ':
         form_class = MCQQuestionForm
@@ -224,20 +231,42 @@ def add_question_to_section(request, section_id):
         template = 'exams/text_question_form.html'
     
     if request.method == 'POST':
+        print(f"\n📝 POST DATA RECEIVED:")
+        for key, value in request.POST.items():
+            if key not in ['csrfmiddlewaretoken']:
+                print(f"   {key}: {value}")
+        
         form = form_class(request.POST)
         if form.is_valid():
+            print(f"\n✅ FORM IS VALID")
             question = form.save(commit=False)
             question.exam_set = section.exam_set
             question.section = section
             question.created_by = request.user
+            question.question_type = 'TEXT' if question_type == 'TEXT' else 'MCQ'
             
             # Get next section order
             last_order = section.questions.aggregate(max_order=models.Max('section_order'))['max_order'] or 0
             question.section_order = last_order + 1
             
+            print(f"\n💾 SAVING QUESTION:")
+            print(f"   Exam Set: {question.exam_set.id} - {question.exam_set.title}")
+            print(f"   Section: {question.section.id} - {question.section.letter}")
+            print(f"   Text: {question.text[:50]}...")
+            print(f"   Type: {question.question_type}")
+            print(f"   Section Order: {question.section_order}")
+            
             question.save()
+            
+            # Verify it was saved
+            saved_question = Question.objects.get(id=question.id)
+            print(f"\n✅ VERIFICATION - Question saved with ID: {saved_question.id}")
+            print(f"   Found in database: {saved_question is not None}")
+            
             messages.success(request, f"Question added to Section {section.letter}!")
             return redirect('exams:manage_sections', set_id=section.exam_set.id)
+        else:
+            print(f"\n❌ FORM ERRORS: {form.errors}")
     else:
         form = form_class()
     
@@ -248,7 +277,6 @@ def add_question_to_section(request, section_id):
         'question_type': question_type,
     }
     return render(request, template, context)
-
 
 @login_required
 def edit_question(request, question_id):
@@ -1427,3 +1455,31 @@ class ExamResultListView(LoginRequiredMixin, ListView):
     
     def get_queryset(self):
         return ExamAttempt.objects.filter(user=self.request.user).order_by('-start_time')
+
+
+
+        # exams/views.py - Add temporarily for debugging
+
+from django.http import JsonResponse
+
+def debug_questions(request, set_id):
+    exam_set = get_object_or_404(ExamSet, id=set_id)
+    questions = Question.objects.filter(exam_set=exam_set).select_related('section')
+    
+    data = {
+        'exam_set': exam_set.title,
+        'total_questions': questions.count(),
+        'questions': []
+    }
+    
+    for q in questions:
+        data['questions'].append({
+            'id': str(q.id),
+            'text': q.text[:50],
+            'type': q.question_type,
+            'section': q.section.letter if q.section else 'No section',
+            'has_reference': bool(q.reference_answer),
+            'max_length': q.max_length
+        })
+    
+    return JsonResponse(data)
