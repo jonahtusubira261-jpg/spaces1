@@ -111,34 +111,30 @@ class ExamSection(models.Model):
                 self.total_marks = total
                 super().save(update_fields=['total_marks'])
 
+# exams/models.py
+
 class Question(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     exam_set = models.ForeignKey(ExamSet, on_delete=models.CASCADE, related_name='questions')
-    text = models.TextField()
-    order = models.PositiveIntegerField(default=1)
-    points = models.PositiveIntegerField(default=1)
-    question_type = models.CharField(max_length=4, choices=QUESTION_TYPE_CHOICES, default=QUESTION_TYPE_MCQ)
-    choices = models.JSONField(default=list, blank=True)
-    correct_choice = models.CharField(max_length=1, blank=True,null=True)
-    reference_answer = models.TextField(blank=True,null=True)
-    max_length = models.PositiveIntegerField(null=True, blank=True)
-    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_questions')
-    created_at = models.DateTimeField(auto_now_add=True,null=True)    
     section = models.ForeignKey(
-        ExamSection, 
+        'ExamSection', 
         on_delete=models.CASCADE, 
         related_name='questions',
-        null=True,  # Allow null for backward compatibility
+        null=True, 
         blank=True
     )
     
-    # Question number within section
-    section_order = models.PositiveIntegerField(default=1)
+    # Core fields
+    text = models.TextField()
+    order = models.PositiveIntegerField(default=1)  # Global order
+    points = models.PositiveIntegerField(default=1)
+    question_type = models.CharField(max_length=4, choices=QUESTION_TYPE_CHOICES, default=QUESTION_TYPE_MCQ)
     
-    # Question part (for multi-part questions like 1a, 1b)
+    # Section-specific fields
+    section_order = models.PositiveIntegerField(default=1)  # Order within section
     part = models.CharField(max_length=5, blank=True, help_text="e.g., 'a', 'b', 'c'")
     
-    # Difficulty level (for analysis)
+    # Difficulty level
     difficulty = models.CharField(
         max_length=10,
         choices=[
@@ -149,10 +145,74 @@ class Question(models.Model):
         default='MEDIUM'
     )
     
+    # MCQ fields
+    choices = models.JSONField(default=list, blank=True)
+    correct_choice = models.CharField(max_length=1, blank=True, null=True)
+    
+    # Text question fields
+    reference_answer = models.TextField(blank=True, null=True)
+    max_length = models.PositiveIntegerField(null=True, blank=True)
+    
+    # Hybrid grading fields
+    GRADING_TYPES = [
+        ('SINGLE', 'Single Correct Answer'),
+        ('MULTIPLE', 'Multiple Acceptable Answers'),
+        ('KEY_POINTS', 'Key Points / Rubric'),
+        ('COMBINATION', 'Combination of Points'),
+    ]
+    
+    grading_type = models.CharField(
+        max_length=20,
+        choices=GRADING_TYPES,
+        default='SINGLE',
+        help_text="How this question should be graded"
+    )
+    
+    # For MULTIPLE type
+    acceptable_answers = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of acceptable answers as text (for MULTIPLE type)"
+    )
+    
+    # For KEY_POINTS type
+    key_points = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of key points with point values, e.g., [{'point': 'Hitler invaded Poland', 'points': 2}]"
+    )
+    
+    # For COMBINATION type
+    required_items = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of required items (for COMBINATION type)"
+    )
+    
+    points_per_item = models.PositiveIntegerField(
+        default=1,
+        help_text="Points awarded per correct item (for COMBINATION type)"
+    )
+    
+    minimum_points_to_pass = models.PositiveIntegerField(
+        default=0,
+        help_text="Minimum points needed to be considered correct"
+    )
+    
+    # Metadata
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_questions')
+    created_at = models.DateTimeField(auto_now_add=True, null=True)
+
     class Meta:
         ordering = ['section__order', 'section_order', 'part']
-        # Ensure unique ordering within section (optional - uncomment if needed)
-        # unique_together = [('section', 'section_order', 'part')]
+        # Remove duplicate ordering
+
+    def __str__(self):
+        return f"{self.exam_set.title} - Q{self.order}"
+
+    @property
+    def uid(self):
+        return f"q-{str(self.id)[:7]}"
     
     @property
     def display_number(self):
@@ -160,16 +220,15 @@ class Question(models.Model):
         if self.part:
             return f"{self.section_order}{self.part}"
         return str(self.section_order)
-
-    def __str__(self):
-        return f"{self.exam_set.title} - Q{self.order}"
-
-    class Meta:
-        ordering = ['order']
-
-    @property
-    def uid(self):
-        return f"q-{str(self.id)[:7]}"
+    
+    def get_total_points(self):
+        """Calculate total possible points based on grading type"""
+        if self.grading_type == 'KEY_POINTS' and self.key_points:
+            return sum(kp.get('points', 1) for kp in self.key_points)
+        elif self.grading_type == 'COMBINATION' and self.required_items:
+            return len(self.required_items) * self.points_per_item
+        else:
+            return self.points
 
 
 class Answer(models.Model):

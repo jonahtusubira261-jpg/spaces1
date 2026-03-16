@@ -554,16 +554,36 @@ class ExamInterfaceView(LoginRequiredMixin, View):
         return redirect('exams:exam_interface', pk=attempt.id)
 
 
+# exams/views.py
+from .services.grading_service import grading_service  # Import your grader
+
+# exams/views.py
+
+# exams/views.py
+
 class ExamSubmitView(LoginRequiredMixin, View):
+    """
+    Handle exam submission with auto-grading for text answers using semantic AI
+    Supports hybrid grading types: SINGLE, MULTIPLE, KEY_POINTS, COMBINATION
+    """
+    
     def get(self, request, pk):
+        """Show submission confirmation page"""
         attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
         
+        # Don't allow if already submitted
         if attempt.status != 'IN_PROGRESS':
+            if attempt.is_first_attempt and not attempt.results_released:
+                return redirect('exams:student_pending_view', pk=attempt.id)
             return redirect('exams:student_dashboard')
         
+        # Get stats for confirmation page
         answered_count = attempt.answers.count()
         total_questions = attempt.exam_set.questions.count()
         unanswered_count = total_questions - answered_count
+        
+        # Calculate time spent
+        time_spent = int((timezone.now() - attempt.start_time).total_seconds() / 60)
         
         context = {
             'attempt': attempt,
@@ -571,40 +591,253 @@ class ExamSubmitView(LoginRequiredMixin, View):
             'answered_count': answered_count,
             'unanswered_count': unanswered_count,
             'total_questions': total_questions,
+            'time_spent': time_spent,
         }
+        
         return render(request, 'exams/exam_submit.html', context)
     
     def post(self, request, pk):
+        """Process exam submission with auto-grading"""
         attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
         
+        # Don't allow if already submitted
         if attempt.status != 'IN_PROGRESS':
+            messages.warning(request, "This exam has already been submitted.")
             return redirect('exams:student_dashboard')
         
-        # Mark as submitted
+        print(f"\n{'='*60}")
+        print(f"📝 PROCESSING EXAM SUBMISSION: Attempt {attempt.id}")
+        print(f"   Student: {attempt.user.username}")
+        print(f"   Exam: {attempt.exam_set.title}")
+        print(f"   Type: {'First Attempt' if attempt.is_first_attempt else 'Practice'}")
+        print(f"{'='*60}")
+        
+        # ============================================================
+        # STEP 1: Auto-grade MCQ answers (simple exact matching)
+        # ============================================================
+        mcq_answers = attempt.answers.filter(
+            question__question_type='MCQ'
+        ).select_related('question')
+        
+        print(f"\n🔍 Grading {mcq_answers.count()} MCQ answers...")
+        
+        for answer in mcq_answers:
+            question = answer.question
+            is_correct = (answer.mcq_answer and 
+                         answer.mcq_answer.upper() == question.correct_choice.upper())
+            
+            answer.is_correct = is_correct
+            answer.save()
+            
+            # Create grading record
+            Grading.objects.create(
+                attempt=attempt,
+                question=question,
+                is_correct=is_correct,
+                feedback="Auto-graded MCQ",
+                graded_by=None,
+                grading_source='AUTO',
+                confidence_score=1.0
+            )
+            
+            status = "✓" if is_correct else "✗"
+            print(f"   {status} Q{question.display_number}: {answer.mcq_answer} -> {is_correct}")
+        
+        # ============================================================
+        # STEP 2: Auto-grade text answers using semantic AI with hybrid grading
+        # ============================================================
+        text_answers = attempt.answers.filter(
+            question__question_type='TEXT',
+            text_answer__isnull=False
+        ).exclude(
+            text_answer__exact=''
+        ).select_related('question')
+        
+        print(f"\n🤖 Grading {text_answers.count()} text answers with Semantic AI...")
+        print(f"   Using hybrid grading types: SINGLE, MULTIPLE, KEY_POINTS, COMBINATION")
+        
+        for answer in text_answers:
+            question = answer.question
+            
+            # Grade using the semantic grader with hybrid support
+            result = grading_service.grade_answer(
+                question=question,
+                student_answer=answer.text_answer
+            )
+            
+            # Save the result
+            answer.is_correct = result['is_correct']
+            answer.confidence_score = result.get('confidence', result.get('similarity', 0.5))
+            answer.needs_review = result.get('needs_review', False)
+            answer.save()
+            
+            # Create grading record with metadata
+            grading = Grading.objects.create(
+                attempt=attempt,
+                question=question,
+                is_correct=result['is_correct'],
+                feedback=result['feedback'],
+                graded_by=None,
+                grading_source='AUTO',
+                confidence_score=result.get('confidence', result.get('similarity', 0.5))
+            )
+            
+            # Add metadata to grading if you have a JSONField
+            if hasattr(grading, 'metadata'):
+                grading.metadata = result.get('details', {})
+                grading.save()
+            
+            # Print detailed result
+            status = "✓" if result['is_correct'] else "✗"
+            print(f"\n   {status} Q{question.display_number} ({question.get_grading_type_display()})")
+            print(f"      Score: {result['score']}/{question.points}")
+            print(f"      Feedback: {result['feedback']}")
+            print(f"      Similarity: {result.get('similarity', 0):.2%}")
+            
+            # Print details based on grading type
+            details = result.get('details', {})
+            if question.grading_type == 'KEY_POINTS':
+                found = details.get('found_points', [])
+                missing = details.get('missing_points', [])
+                print(f"      Found: {len(found)} key points")
+                if missing:
+                    print(f"      Missing: {', '.join(missing[:3])}")
+            elif question.grading_type == 'COMBINATION':
+                found = details.get('items_found', [])
+                missing = details.get('items_missing', [])
+                print(f"      Found: {len(found)}/{len(question.required_items)} items")
+        
+        # ============================================================
+        # STEP 3: Update attempt status based on results
+        # ============================================================
         attempt.end_time = timezone.now()
-        attempt.status = 'SUBMITTED'
+        
+        # Check if there are any text questions
+        text_questions_exist = attempt.exam_set.questions.filter(
+            question_type='TEXT'
+        ).exists()
+        
+        # Check if any answers need teacher review (low confidence)
+        needs_review = attempt.answers.filter(needs_review=True).exists()
+        
+        if attempt.is_first_attempt:
+            # FIRST ATTEMPT LOGIC
+            if text_questions_exist or needs_review:
+                # Needs teacher review
+                attempt.status = 'SUBMITTED'
+                attempt.results_released = False
+                
+                # Calculate how many need review
+                review_count = attempt.answers.filter(needs_review=True).count()
+                
+                if review_count > 0:
+                    messages.success(
+                        request,
+                        f"✅ Exam submitted! {review_count} answer(s) need teacher review. "
+                        f"You'll be notified when results are ready."
+                    )
+                else:
+                    messages.success(
+                        request,
+                        f"✅ Exam submitted! Your text answers have been auto-graded and "
+                        f"are pending teacher review."
+                    )
+            else:
+                # All answers high confidence, can auto-release
+                attempt.status = 'GRADED'
+                attempt.results_released = True
+                attempt.released_at = timezone.now()
+                
+                # Calculate final score
+                total_points = attempt.exam_set.questions.aggregate(
+                    total=models.Sum('points')
+                )['total'] or 0
+                
+                earned_points = attempt.answers.filter(
+                    is_correct=True
+                ).aggregate(
+                    total=models.Sum('question__points')
+                )['total'] or 0
+                
+                score_percentage = (earned_points / total_points * 100) if total_points > 0 else 0
+                
+                # Create permanent record
+                record = ExamRecord.objects.create(
+                    user=attempt.user,
+                    exam_set=attempt.exam_set,
+                    title=attempt.exam_set.title,
+                    description=attempt.exam_set.description,
+                    total_questions=attempt.exam_set.questions.count(),
+                    total_points=total_points,
+                    earned_points=earned_points,
+                    score_percentage=score_percentage,
+                    duration_minutes=int((attempt.end_time - attempt.start_time).total_seconds() / 60),
+                )
+                
+                # Link attempt to record
+                attempt.record = record
+                
+                # Create immutable answer records
+                for idx, answer in enumerate(attempt.answers.order_by('question__section__order', 'question__section_order'), 1):
+                    grading = Grading.objects.filter(attempt=attempt, question=answer.question).first()
+                    
+                    ExamRecordAnswer.objects.create(
+                        record=record,
+                        question_text=answer.question.text,
+                        question_type=answer.question.question_type,
+                        points=answer.question.points,
+                        student_answer=answer.text_answer or answer.mcq_answer or '',
+                        is_correct=answer.is_correct or False,
+                        earned_points=answer.question.points if answer.is_correct else 0,
+                        teacher_feedback=grading.feedback if grading else '',
+                        feedback_from=None,
+                        order=idx
+                    )
+                
+                messages.success(
+                    request,
+                    f"✅ Exam completed! Your score: {score_percentage:.1f}%"
+                )
+                
+                print(f"\n🎉 FIRST ATTEMPT AUTO-RELEASED: Score {score_percentage:.1f}%")
+        else:
+            # PRACTICE ATTEMPT LOGIC
+            attempt.status = 'SUBMITTED'
+            messages.info(
+                request,
+                "Practice attempt completed. No permanent record was created."
+            )
+            print(f"\n🎯 PRACTICE ATTEMPT COMPLETED")
+        
         attempt.save()
         
-        # Auto-grade MCQ answers
-        for answer in attempt.answers.filter(question__question_type='MCQ'):
-            answer.save()  # This triggers auto-grading in Answer.save()
-        
-        # Clean up Redis
+        # ============================================================
+        # STEP 4: Clean up Redis
+        # ============================================================
         redis_service.delete_attempt_state(str(attempt.id))
         if attempt.is_first_attempt:
             redis_service.clear_auto_submit(str(attempt.id))
         
-        if attempt.is_first_attempt:
-            messages.success(
-                request,
-                "✅ Exam submitted successfully! Your answers have been saved. "
-                "Results will be available once reviewed by your teacher."
-            )
+        # ============================================================
+        # STEP 5: Print summary
+        # ============================================================
+        print(f"\n{'='*60}")
+        print(f"📊 SUBMISSION SUMMARY")
+        print(f"   Status: {attempt.get_status_display()}")
+        print(f"   Results Released: {attempt.results_released}")
+        if attempt.is_first_attempt and attempt.results_released:
+            print(f"   Final Score: {attempt.final_score:.1f}%")
+        elif attempt.is_first_attempt and not attempt.results_released:
+            print(f"   Needs Review: Yes")
+            review_count = attempt.answers.filter(needs_review=True).count()
+            print(f"   Answers needing review: {review_count}")
+        print(f"{'='*60}\n")
+        
+        # Redirect based on attempt type and status
+        if attempt.is_first_attempt and not attempt.results_released:
             return redirect('exams:student_pending_view', pk=attempt.id)
         else:
-            messages.info(request, "Practice attempt completed. No permanent record was created.")
             return redirect('exams:student_dashboard')
-
 
 # ==================== STUDENT VIEWS ====================
 
