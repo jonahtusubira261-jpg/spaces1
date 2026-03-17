@@ -50,5 +50,5 @@ urlpatterns = [
     path('questions/<uuid:pk>/update/', views.QuestionUpdateView.as_view(), name='update_question'),
     path('sets/<uuid:set_id>/add/mcq/', views.add_mcq_question, name='add_mcq_question'),
     path('sets/<uuid:set_id>/add/text/', views.add_text_question, name='add_text_question'),
-    path('debug/questions/<uuid:set_id>/', debug_questions, name='debug_questions'),
+    path('debug/questions/<uuid:set_id>/', views.debug_questions, name='debug_questions'),
 ]

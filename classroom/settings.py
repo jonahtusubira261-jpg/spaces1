@@ -25,6 +25,24 @@ DEBUG = os.getenv('DEBUG', 'True') == 'True'
 
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '*').split(',')
 
+# ============================================
+# AI MODELS OFFLINE CONFIGURATION - ADD THIS SECTION
+# ============================================
+
+# Local directories for offline AI models
+SENTENCE_TRANSFORMERS_HOME = os.path.join(BASE_DIR, 'sentence_transformers')
+NLTK_DATA = os.path.join(BASE_DIR, 'nltk_data')
+
+# Create directories if they don't exist
+os.makedirs(SENTENCE_TRANSFORMERS_HOME, exist_ok=True)
+os.makedirs(NLTK_DATA, exist_ok=True)
+
+# Set environment variables for offline models
+os.environ['SENTENCE_TRANSFORMERS_HOME'] = SENTENCE_TRANSFORMERS_HOME
+os.environ['NLTK_DATA'] = NLTK_DATA
+
+# ============================================
+
 # Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -129,9 +147,6 @@ CLOUDINARY_STORAGE = {
 # Use Cloudinary for media file storage
 DEFAULT_FILE_STORAGE = 'cloudinary_storage.storage.MediaCloudinaryStorage'
 
-# Optional: Use Cloudinary for static files as well (uncomment if needed)
-# STATICFILES_STORAGE = 'cloudinary_storage.storage.StaticCloudinaryStorage'
-
 # Custom user model
 AUTH_USER_MODEL = 'trends.User'
 
@@ -140,7 +155,6 @@ CRISPY_ALLOWED_TEMPLATE_PACKS = 'tailwind'
 CRISPY_TEMPLATE_PACK = 'tailwind'
 
 # Redis / Channels
-# Redis settings
 REDIS_URL = os.getenv('REDIS_URL', 'redis://localhost:6379')
 REDIS_EXAM_ATTEMPTS_PREFIX = 'exam_attempt:'
 REDIS_GRADING_QUEUE_KEY = 'grading_queue'
