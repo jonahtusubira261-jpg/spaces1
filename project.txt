@@ -235,12 +235,34 @@ f"attempt_{self.attempt_id}",
 )
 
 === exams/forms.py ===
+import json
 from django import forms
 from .models import ExamSet, Question, Answer, Grading, Correction, ExamSection
 from trends.models import Subject, Topic
 from .constants import QUESTION_TYPE_MCQ, QUESTION_TYPE_TEXT, EXAM_SET_TYPE_PREMIUM
-import json
 class ExamSetForm(forms.ModelForm):
+model = ExamSet
+fields = ['title', 'description', 'subject', 'topic', 'set_type',
+'credits_required', 'duration_minutes', 'is_active', 'reward_eligible']
+widgets = {
+'title': forms.TextInput(attrs={'class': 'w-full px-4 py-3 border rounded-xl'}),
+'description': forms.Textarea(attrs={'rows': 4, 'class': 'w-full px-4 py-3 border rounded-xl'}),
+'subject': forms.Select(attrs={'class': 'w-full px-4 py-3 border rounded-xl'}),
+'topic': forms.Select(attrs={'class': 'w-full px-4 py-3 border rounded-xl'}),
+'set_type': forms.Select(attrs={'class': 'w-full px-4 py-3 border rounded-xl'}),
+'credits_required': forms.NumberInput(attrs={'class': 'w-full px-4 py-3 border rounded-xl', 'min': 0}),
+'duration_minutes': forms.NumberInput(attrs={'class': 'w-full px-4 py-3 border rounded-xl', 'min': 1}),
+'is_active': forms.CheckboxInput(attrs={'class': 'rounded'}),
+'reward_eligible': forms.CheckboxInput(attrs={'class': 'rounded'}),
+}
+def __init__(self, *args, **kwargs):
+super().__init__(*args, **kwargs)
+self.fields['topic'].required = False
+self.fields['credits_required'].required = False
+if self.instance and self.instance.pk:
+if self.instance.questions.filter(question_type=QUESTION_TYPE_TEXT).exists():
+self.fields['reward_eligible'].disabled = True
+class MCQQuestionForm(forms.ModelForm):
 choices = forms.CharField(
 widget=forms.HiddenInput(),
 required=False
@@ -248,7 +270,7 @@ required=False
 correct_choice = forms.CharField(
 max_length=1,
 required=False,
-widget=forms.TextInput(attrs={'class': 'form-control'})
+widget=forms.HiddenInput()
 )
 model = Question
 fields = ['text', 'points', 'order', 'section_order', 'part', 'difficulty']
@@ -267,7 +289,6 @@ if self.instance.choices:
 self.initial['choices'] = json.dumps(self.instance.choices)
 if self.instance.correct_choice:
 self.initial['correct_choice'] = self.instance.correct_choice
-self.fields['correct_choice'].required = False
 self.fields['section_order'].required = False
 self.fields['section_order'].initial = 1
 self.fields['part'].required = False
@@ -311,56 +332,102 @@ class TextQuestionForm(forms.ModelForm):
 model = Question
 fields = [
 'text', 'points', 'order', 'section_order', 'part', 'difficulty',
-'grading_type', 'reference_answer', 'acceptable_answers',
-'key_points', 'required_items', 'points_per_item', 'minimum_points_to_pass',
-'max_length'
+'expected_answers', 'answers_required', 'points_per_answer', 'max_length'
 ]
 widgets = {
-'text': forms.Textarea(attrs={'rows': 4}),
-'reference_answer': forms.Textarea(attrs={'rows': 4}),
-'acceptable_answers': forms.Textarea(attrs={
+'text': forms.Textarea(attrs={
 'rows': 4,
-'placeholder': 'Enter one answer per line'
+'class': 'w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-blue-500',
+'placeholder': 'Enter your question here...'
 }),
-'key_points': forms.Textarea(attrs={
-'rows': 4,
-'placeholder': 'Format: Point description | points\nExample: Hitler invaded Poland | 2'
+'points': forms.NumberInput(attrs={
+'class': 'w-full px-4 py-3 border rounded-xl',
+'min': 1
 }),
-'required_items': forms.Textarea(attrs={
-'rows': 4,
-'placeholder': 'Enter one required item per line'
+'order': forms.NumberInput(attrs={
+'class': 'w-full px-4 py-3 border rounded-xl',
+'min': 1
+}),
+'section_order': forms.NumberInput(attrs={
+'class': 'w-full px-4 py-3 border rounded-xl',
+'min': 1
+}),
+'part': forms.TextInput(attrs={
+'class': 'w-full px-4 py-3 border rounded-xl',
+'maxlength': 5,
+'placeholder': 'e.g., a, b, c'
+}),
+'difficulty': forms.Select(attrs={
+'class': 'w-full px-4 py-3 border rounded-xl'
+}),
+'expected_answers': forms.Textarea(attrs={
+'rows': 8,
+'class': 'w-full px-4 py-3 border-2 border-amber-300 rounded-xl font-mono text-sm',
+'placeholder': 'Enter each possible correct answer on a new line...'
+}),
+'answers_required': forms.NumberInput(attrs={
+'class': 'w-full px-4 py-3 border rounded-xl',
+'min': 1
+}),
+'points_per_answer': forms.NumberInput(attrs={
+'class': 'w-full px-4 py-3 border rounded-xl',
+'min': 1
+}),
+'max_length': forms.NumberInput(attrs={
+'class': 'w-full px-4 py-3 border rounded-xl',
+'min': 1,
+'value': 1000
 }),
 }
-def clean_acceptable_answers(self):
-data = self.cleaned_data['key_points']
+def __init__(self, *args, **kwargs):
+super().__init__(*args, **kwargs)
+self.fields['section_order'].required = False
+self.fields['section_order'].initial = 1
+self.fields['part'].required = False
+self.fields['answers_required'].initial = 3
+self.fields['points_per_answer'].initial = 10
+self.fields['max_length'].initial = 1000
+if self.instance and self.instance.pk:
+if self.instance.expected_answers and isinstance(self.instance.expected_answers, list):
+self.initial['expected_answers'] = '\n'.join(self.instance.expected_answers)
+self.initial['answers_required'] = self.instance.answers_required
+self.initial['points_per_answer'] = self.instance.points_per_answer
+def clean_expected_answers(self):
+data = self.cleaned_data.get('expected_answers', '')
 if isinstance(data, str):
-key_points = []
-for line in data.split('\n'):
-line = line.strip()
-if not line:
-continue
-if '|' in line:
-desc, pts = line.split('|', 1)
-key_points.append({
-'point': desc.strip(),
-'points': int(pts.strip())
-})
-else:
-key_points.append({
-'point': line,
-'points': 1
-})
-return key_points
+answers = [line.strip() for line in data.split('\n') if line.strip()]
+if not answers:
+raise forms.ValidationError("Please enter at least one expected answer")
+seen = set()
+unique_answers = []
+for answer in answers:
+if answer.lower() not in seen:
+seen.add(answer.lower())
+unique_answers.append(answer)
+return unique_answers
 return data
-def clean_required_items(self):
+def clean(self):
+cleaned_data = super().clean()
+answers_required = cleaned_data.get('answers_required', 1)
+points_per_answer = cleaned_data.get('points_per_answer', 1)
+expected_answers = cleaned_data.get('expected_answers', [])
+cleaned_data['points'] = answers_required * points_per_answer
+if expected_answers and answers_required > len(expected_answers):
+self.add_error('answers_required',
+f"You require {answers_required} answers, but only provided {len(expected_answers)} expected answers")
+return cleaned_data
+def save(self, commit=True):
+instance = super().save(commit=False)
+instance.question_type = QUESTION_TYPE_TEXT
+if commit:
+instance.save()
+return instance
+class AnswerForm(forms.ModelForm):
 model = Answer
 fields = ['mcq_answer', 'text_answer']
 widgets = {
 'mcq_answer': forms.RadioSelect(attrs={'class': 'mr-2'}),
-'text_answer': forms.Textarea(attrs={
-'rows': 6,
-'class': 'w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-blue-500 font-mono'
-}),
+'text_answer': forms.HiddenInput(),
 }
 def __init__(self, *args, **kwargs):
 self.question = kwargs.pop('question', None)
@@ -368,44 +435,45 @@ super().__init__(*args, **kwargs)
 if self.question:
 if self.question.question_type == QUESTION_TYPE_MCQ:
 self.fields['mcq_answer'].required = True
-self.fields['text_answer'].widget = forms.HiddenInput()
-if self.question.choices:
-choices = [(choice['letter'], f"{choice['letter']}. {choice['text']}")
+self.fields['mcq_answer'].widget = forms.RadioSelect(
+choices=[(choice['letter'], f"{choice['letter']}. {choice['text']}")
 for choice in self.question.choices]
-self.fields['mcq_answer'].widget = forms.RadioSelect(choices=choices)
+)
 self.fields['mcq_answer'].widget.attrs.update({'class': 'mr-2'})
 else:
-self.fields['text_answer'].required = True
+self.fields['mcq_answer'].required = False
 self.fields['mcq_answer'].widget = forms.HiddenInput()
-if self.question.max_length:
-self.fields['text_answer'].widget.attrs['maxlength'] = self.question.max_length
-class GradingForm(forms.ModelForm):
-model = Correction
-fields = ['explanation']
-widgets = {
-'explanation': forms.Textarea(attrs={
-'rows': 4,
-'class': 'w-full px-4 py-3 border rounded-xl'
-}),
-}
-class ExamSectionForm(forms.ModelForm):
+def clean_text_answer(self):
 
 === exams/management/commands/auto_submit_worker.py ===
 import time
 import logging
-import traceback
-import requests
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from django.db import transaction
 from django.conf import settings
 from exams.services.redis_service import redis_service
-from exams.models import ExamAttempt, Answer
+from exams.models import ExamAttempt, Answer, Grading, ExamRecord, ExamRecordAnswer
 from exams.constants import ATTEMPT_STATUS_AUTO_SUBMITTED
+from exams.services.grading_service import grading_service
 logger = logging.getLogger(__name__)
 class Command(BaseCommand):
 help = 'Processes auto-submission of timed-out exam attempts'
-def _log_to_file(self, message):
+def handle(self, *args, **options):
+self.stdout.write("🔄 Auto-submit worker started (silent mode)...")
+while True:
+try:
+due_attempts = redis_service.get_due_auto_submits()
+for attempt_id in due_attempts:
+self.process_auto_submit(attempt_id)
+time.sleep(5)
+except KeyboardInterrupt:
+self.stdout.write("\n🛑 Auto-submit worker stopped")
+break
+except Exception as e:
+logger.error(f"Error in auto-submit worker: {str(e)}")
+time.sleep(5)
+def process_auto_submit(self, attempt_id):
 
 === exams/management/commands/download_ai_models.py ===
 import os
@@ -610,6 +678,7 @@ import sys
 import re
 import json
 import warnings
+from functools import lru_cache
 os.environ['HF_HUB_OFFLINE'] = '1'
 os.environ['TRANSFORMERS_OFFLINE'] = '1'
 os.environ['HF_DATASETS_OFFLINE'] = '1'
@@ -623,10 +692,6 @@ os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
 )
 warnings.filterwarnings("ignore", message=".*offline mode.*")
 warnings.filterwarnings("ignore", message=".*unauthenticated requests.*")
-if sys.platform == 'win32':
-import io
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='ignore')
-sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='ignore')
 import nltk
 from nltk.tokenize import word_tokenize
 from sentence_transformers import SentenceTransformer, util
@@ -636,51 +701,60 @@ MODELS_DIR = os.path.join(BASE_DIR, 'sentence_transformers')
 NLTK_DATA_DIR = os.path.join(BASE_DIR, 'nltk_data')
 if NLTK_DATA_DIR not in nltk.data.path:
 nltk.data.path.append(NLTK_DATA_DIR)
-required_nltk = ['tokenizers/punkt', 'taggers/averaged_perceptron_tagger']
-for resource in required_nltk:
 try:
-nltk.data.find(resource)
+nltk.data.find('tokenizers/punkt')
+nltk.data.find('taggers/averaged_perceptron_tagger')
+NLTK_AVAILABLE = True
 except LookupError:
-print(f"Warning: NLTK resource {resource} not found locally.")
-print(f"Please run download_models.py first.")
+NLTK_AVAILABLE = False
+print("⚠️ NLTK data not found locally. Run download_models.py first.")
 class UniversalSemanticGrader:
 def __init__(self, similarity_threshold=0.70, grammar_penalty=0.4):
 self.similarity_threshold = similarity_threshold
 self.grammar_penalty = grammar_penalty
+self._model = None
+self._model_loading_attempted = False
+@property
+def model(self):
+self._model_loading_attempted = True
+print("\n" + "="*50)
+print("🔧 FIRST USE: Loading AI model (this happens only once)")
+print("="*50)
 model_name = 'all-MiniLM-L6-v2'
 possible_paths = [
 os.path.join(MODELS_DIR, f'models--sentence-transformers--{model_name.replace("-", "--")}'),
 os.path.join(MODELS_DIR, model_name),
 os.path.join(MODELS_DIR, 'sentence-transformers', model_name),
+os.path.join(MODELS_DIR, 'models--sentence-transformers--all-MiniLM-L6-v2'),
 ]
-self.model = None
 for model_path in possible_paths:
 if os.path.exists(model_path):
 try:
 print(f"Found model at: {model_path}")
-self.model = SentenceTransformer(
+self._model = SentenceTransformer(
 model_path,
 cache_folder=MODELS_DIR,
 local_files_only=True
 )
-print("✓ Semantic grader initialized (all-MiniLM-L6-v2) - OFFLINE MODE")
+print("✅ Semantic model loaded successfully - OFFLINE MODE")
 break
 except Exception as e:
 print(f"Failed to load from {model_path}: {e}")
 continue
-if self.model is None:
+if self._model is None:
 try:
 print("Attempting to load by model name (using cache)...")
-self.model = SentenceTransformer(
+self._model = SentenceTransformer(
 model_name,
 cache_folder=MODELS_DIR,
 local_files_only=True
 )
-print("✓ Semantic grader initialized (all-MiniLM-L6-v2) - OFFLINE MODE")
+print("✅ Semantic model loaded successfully - OFFLINE MODE")
 except Exception as e:
-print(f"✗ Failed to load model: {e}")
+print(f"❌ Failed to load model: {e}")
 print(" Running in fallback mode - using basic text matching only")
-self.model = None
+self._model = None
+print("="*50 + "\n")
 def _check_general_grammar(self, text):
 if not text1 or not text2:
 return 0.0
@@ -696,12 +770,15 @@ key_clean = key_point.lower().strip()
 student_clean = student_answer.lower().strip()
 if key_clean in student_clean:
 return True
+try:
 key_words = set(word_tokenize(key_clean))
 student_words = set(word_tokenize(student_clean))
 if len(key_words) > 0:
 overlap = len(key_words.intersection(student_words))
 if overlap / len(key_words) >= 0.7:
 return True
+except:
+pass
 if self.model:
 try:
 similarity = self._get_similarity(key_point, student_answer)
@@ -711,6 +788,89 @@ except:
 pass
 return False
 def grade_answer(self, question, student_answer):
+if not student_answer or not student_answer.strip():
+return {
+'score': 0,
+'is_correct': False,
+'feedback': "No answer provided.",
+'details': {
+'exact_count': 0,
+'partial_count': 0,
+'required': question.answers_required
+}
+}
+if '---' in student_answer:
+student_answers = [ans.strip() for ans in student_answer.split('---') if ans.strip()]
+else:
+student_answers = [student_answer.strip()]
+expected_answers = question.expected_answers
+if not expected_answers:
+return {
+'score': 0,
+'is_correct': False,
+'feedback': "No expected answers provided.",
+'details': {}
+}
+student_lower = [ans.lower() for ans in student_answers]
+expected_lower = [exp.lower() for exp in expected_answers]
+exact_matches = []
+partial_matches = []
+for student_ans in student_lower:
+if student_ans in expected_lower:
+exact_matches.append(student_ans)
+continue
+student_words = set(student_ans.split())
+best_match = None
+best_similarity = 0
+for expected in expected_lower:
+expected_words = set(expected.split())
+if student_words and expected_words:
+overlap = len(student_words.intersection(expected_words))
+similarity = overlap / len(expected_words)
+if similarity >= 0.7 and similarity > best_similarity:
+best_similarity = similarity
+best_match = expected
+if best_match:
+partial_matches.append(best_match)
+answers_required = question.answers_required
+points_per_answer = question.points_per_answer
+exact_count = len(exact_matches)
+partial_count = len(partial_matches)
+total_found = exact_count + partial_count
+earned_points = min(total_found, answers_required) * points_per_answer
+max_points = answers_required * points_per_answer
+is_correct = total_found >= answers_required
+if is_correct:
+if exact_count >= answers_required:
+feedback = f"Excellent! You provided {exact_count} correct answers."
+else:
+feedback = f"Good! You provided {exact_count} exact matches and {partial_count} partial matches (needed {answers_required})."
+else:
+feedback = f"You provided {exact_count} exact matches and {partial_count} partial matches, but {answers_required} were required."
+return {
+'score': earned_points,
+'max_points': max_points,
+'is_correct': is_correct,
+'feedback': feedback,
+'details': {
+'exact_count': exact_count,
+'partial_count': partial_count,
+'total_found': total_found,
+'required': answers_required,
+'exact_matches': exact_matches,
+'partial_matches': partial_matches
+}
+}
+print("\n" + "="*50)
+print("📝 SEMANTIC GRADER SERVICE INITIALIZED")
+print("⚡ Model will load on FIRST USE only")
+print("="*50)
+grading_service = UniversalSemanticGrader(
+similarity_threshold=0.70,
+grammar_penalty=0.4
+)
+print("✅ Grader service ready (model NOT loaded yet)")
+print("="*50 + "\n")
 
 === exams/services/redis_service.py ===
 import redis
@@ -902,6 +1062,7 @@ path('questions/<uuid:question_id>/delete/', views.delete_question, name='delete
 path('attempt/<uuid:pk>/start/', views.ExamAttemptStartView.as_view(), name='exam_attempt_start'),
 path('attempt/<uuid:pk>/', views.ExamInterfaceView.as_view(), name='exam_interface'),
 path('attempt/<uuid:pk>/submit/', views.ExamSubmitView.as_view(), name='exam_submit'),
+path('sets/<uuid:pk>/delete/', views.ExamSetDeleteView.as_view(), name='exam_set_delete'),
 path('my-records/', views.StudentDashboardView.as_view(), name='student_dashboard'),
 path('record/<uuid:pk>/', views.StudentRecordView.as_view(), name='student_record'),
 path('pending/<uuid:pk>/', views.StudentPendingView.as_view(), name='student_pending_view'),
@@ -941,6 +1102,7 @@ from .services.redis_service import redis_service
 from trends.models import User
 from .constants import QUESTION_TYPE_MCQ, QUESTION_TYPE_TEXT
 from .services.grading_service import grading_service
+from datetime import timedelta
 class ExamSetListView(LoginRequiredMixin, ListView):
 model = ExamSet
 template_name = 'exams/exam_set_list.html'
@@ -1180,9 +1342,7 @@ user=request.user,
 exam_set=exam_set,
 is_first_attempt=is_first_attempt,
 status='IN_PROGRESS',
-start_time=timezone.now(),
-ip_address=request.META.get('REMOTE_ADDR'),
-user_agent=request.META.get('HTTP_USER_AGENT', '')
+start_time=timezone.now()
 )
 redis_data = {
 'user_id': str(request.user.id),
@@ -1363,636 +1523,9 @@ from .services.grading_service import grading_service
 class ExamSubmitView(LoginRequiredMixin, View):
 def get(self, request, pk):
 attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
-if attempt.status != 'IN_PROGRESS':
-messages.warning(request, "This exam has already been submitted.")
-return redirect('exams:student_dashboard')
-print(f"\n{'='*60}")
-print(f"📝 PROCESSING EXAM SUBMISSION: Attempt {attempt.id}")
-print(f" Student: {attempt.user.username}")
-print(f" Exam: {attempt.exam_set.title}")
-print(f" Type: {'First Attempt' if attempt.is_first_attempt else 'Practice'}")
-print(f"{'='*60}")
-mcq_answers = attempt.answers.filter(
-question__question_type='MCQ'
-).select_related('question')
-print(f"\n🔍 Grading {mcq_answers.count()} MCQ answers...")
-for answer in mcq_answers:
-question = answer.question
-is_correct = (answer.mcq_answer and
-answer.mcq_answer.upper() == question.correct_choice.upper())
-answer.is_correct = is_correct
-answer.save()
-Grading.objects.create(
-attempt=attempt,
-question=question,
-is_correct=is_correct,
-feedback="Auto-graded MCQ",
-graded_by=None,
-grading_source='AUTO',
-confidence_score=1.0
-)
-status = "✓" if is_correct else "✗"
-print(f" {status} Q{question.display_number}: {answer.mcq_answer} -> {is_correct}")
-text_answers = attempt.answers.filter(
-question__question_type='TEXT',
-text_answer__isnull=False
-).exclude(
-text_answer__exact=''
-).select_related('question')
-print(f"\n🤖 Grading {text_answers.count()} text answers with Semantic AI...")
-print(f" Using hybrid grading types: SINGLE, MULTIPLE, KEY_POINTS, COMBINATION")
-for answer in text_answers:
-question = answer.question
-result = grading_service.grade_answer(
-question=question,
-student_answer=answer.text_answer
-)
-answer.is_correct = result['is_correct']
-answer.confidence_score = result.get('confidence', result.get('similarity', 0.5))
-answer.needs_review = result.get('needs_review', False)
-answer.save()
-grading = Grading.objects.create(
-attempt=attempt,
-question=question,
-is_correct=result['is_correct'],
-feedback=result['feedback'],
-graded_by=None,
-grading_source='AUTO',
-confidence_score=result.get('confidence', result.get('similarity', 0.5))
-)
-if hasattr(grading, 'metadata'):
-grading.metadata = result.get('details', {})
-grading.save()
-status = "✓" if result['is_correct'] else "✗"
-print(f"\n {status} Q{question.display_number} ({question.get_grading_type_display()})")
-print(f" Score: {result['score']}/{question.points}")
-print(f" Feedback: {result['feedback']}")
-print(f" Similarity: {result.get('similarity', 0):.2%}")
-details = result.get('details', {})
-if question.grading_type == 'KEY_POINTS':
-found = details.get('found_points', [])
-missing = details.get('missing_points', [])
-print(f" Found: {len(found)} key points")
-if missing:
-print(f" Missing: {', '.join(missing[:3])}")
-elif question.grading_type == 'COMBINATION':
-found = details.get('items_found', [])
-missing = details.get('items_missing', [])
-print(f" Found: {len(found)}/{len(question.required_items)} items")
-attempt.end_time = timezone.now()
-text_questions_exist = attempt.exam_set.questions.filter(
-question_type='TEXT'
-).exists()
-needs_review = attempt.answers.filter(needs_review=True).exists()
-if attempt.is_first_attempt:
-if text_questions_exist or needs_review:
-attempt.status = 'SUBMITTED'
-attempt.results_released = False
-review_count = attempt.answers.filter(needs_review=True).count()
-if review_count > 0:
-messages.success(
-request,
-f"✅ Exam submitted! {review_count} answer(s) need teacher review. "
-f"You'll be notified when results are ready."
-)
-else:
-messages.success(
-request,
-f"✅ Exam submitted! Your text answers have been auto-graded and "
-f"are pending teacher review."
-)
-else:
-attempt.status = 'GRADED'
-attempt.results_released = True
-attempt.released_at = timezone.now()
-total_points = attempt.exam_set.questions.aggregate(
-total=models.Sum('points')
-)['total'] or 0
-earned_points = attempt.answers.filter(
-is_correct=True
-).aggregate(
-total=models.Sum('question__points')
-)['total'] or 0
-score_percentage = (earned_points / total_points * 100) if total_points > 0 else 0
-record = ExamRecord.objects.create(
-user=attempt.user,
-exam_set=attempt.exam_set,
-title=attempt.exam_set.title,
-description=attempt.exam_set.description,
-total_questions=attempt.exam_set.questions.count(),
-total_points=total_points,
-earned_points=earned_points,
-score_percentage=score_percentage,
-duration_minutes=int((attempt.end_time - attempt.start_time).total_seconds() / 60),
-)
-attempt.record = record
-for idx, answer in enumerate(attempt.answers.order_by('question__section__order', 'question__section_order'), 1):
-grading = Grading.objects.filter(attempt=attempt, question=answer.question).first()
-ExamRecordAnswer.objects.create(
-record=record,
-question_text=answer.question.text,
-question_type=answer.question.question_type,
-points=answer.question.points,
-student_answer=answer.text_answer or answer.mcq_answer or '',
-is_correct=answer.is_correct or False,
-earned_points=answer.question.points if answer.is_correct else 0,
-teacher_feedback=grading.feedback if grading else '',
-feedback_from=None,
-order=idx
-)
-messages.success(
-request,
-f"✅ Exam completed! Your score: {score_percentage:.1f}%"
-)
-print(f"\n🎉 FIRST ATTEMPT AUTO-RELEASED: Score {score_percentage:.1f}%")
-else:
-attempt.status = 'SUBMITTED'
-messages.info(
-request,
-"Practice attempt completed. No permanent record was created."
-)
-print(f"\n🎯 PRACTICE ATTEMPT COMPLETED")
-attempt.save()
-redis_service.delete_attempt_state(str(attempt.id))
-if attempt.is_first_attempt:
-redis_service.clear_auto_submit(str(attempt.id))
-print(f"\n{'='*60}")
-print(f"📊 SUBMISSION SUMMARY")
-print(f" Status: {attempt.get_status_display()}")
-print(f" Results Released: {attempt.results_released}")
-if attempt.is_first_attempt and attempt.results_released:
-print(f" Final Score: {attempt.final_score:.1f}%")
-elif attempt.is_first_attempt and not attempt.results_released:
-print(f" Needs Review: Yes")
-review_count = attempt.answers.filter(needs_review=True).count()
-print(f" Answers needing review: {review_count}")
-print(f"{'='*60}\n")
-if attempt.is_first_attempt and not attempt.results_released:
-return redirect('exams:student_pending_view', pk=attempt.id)
-else:
-return redirect('exams:student_dashboard')
-class StudentDashboardView(LoginRequiredMixin, View):
-template_name = 'exams/student_dashboard.html'
-def get(self, request):
-records = ExamRecord.objects.filter(
-user=request.user
-).select_related('exam_set').order_by('-taken_at')
-pending_attempts = ExamAttempt.objects.filter(
-user=request.user,
-is_first_attempt=True,
-status='SUBMITTED',
-results_released=False
-).select_related('exam_set')
-practice_attempts = ExamAttempt.objects.filter(
-user=request.user,
-is_first_attempt=False
-).select_related('exam_set').order_by('-end_time')[:5]
-context = {
-'records': records,
-'pending_attempts': pending_attempts,
-'practice_attempts': practice_attempts,
-'pending_count': pending_attempts.count(),
-}
-return render(request, self.template_name, context)
-class StudentPendingView(LoginRequiredMixin, DetailView):
-model = ExamAttempt
-template_name = 'exams/student_pending.html'
-context_object_name = 'attempt'
-def get_queryset(self):
-return ExamAttempt.objects.filter(user=self.request.user, is_first_attempt=True)
-def get_context_data(self, **kwargs):
-context = super().get_context_data(**kwargs)
-attempt = self.object
-if attempt.end_time:
-time_diff = timezone.now() - attempt.end_time
-hours_pending = time_diff.total_seconds() / 3600
-context['hours_pending'] = round(hours_pending, 1)
-earlier_count = ExamAttempt.objects.filter(
-exam_set__creator=attempt.exam_set.creator,
-status='SUBMITTED',
-end_time__lt=attempt.end_time
-).count()
-context['queue_position'] = earlier_count + 1
-return context
-class StudentRecordView(LoginRequiredMixin, DetailView):
-model = ExamRecord
-template_name = 'exams/student_record.html'
-context_object_name = 'record'
-def get_queryset(self):
-return ExamRecord.objects.filter(user=self.request.user)
-def get_context_data(self, **kwargs):
-context = super().get_context_data(**kwargs)
-record = self.object
-answers = record.answers.all().order_by('order')
-correct_count = answers.filter(is_correct=True).count()
-total_questions = answers.count()
-context.update({
-'answers': answers,
-'correct_count': correct_count,
-'incorrect_count': total_questions - correct_count,
-'total_questions': total_questions,
-'score_percentage': record.score_percentage,
-'grade_letter': self.get_grade_letter(record.score_percentage),
-'performance_level': self.get_performance_level(record.score_percentage),
-})
-return context
-def get_grade_letter(self, percentage):
-if percentage >= 90: return 'A'
-elif percentage >= 80: return 'B'
-elif percentage >= 70: return 'C'
-elif percentage >= 60: return 'D'
-else: return 'F'
-def get_performance_level(self, percentage):
-if percentage >= 90: return 'Excellent'
-elif percentage >= 80: return 'Very Good'
-elif percentage >= 70: return 'Good'
-elif percentage >= 60: return 'Fair'
-else: return 'Needs Improvement'
-class SetterDashboardView(LoginRequiredMixin, View):
-template_name = 'exams/setter_dashboard.html'
-def get(self, request):
-if request.user.profile.role != 'setter' and not request.user.is_staff:
-messages.error(request, "Access denied. Setters only.")
-return redirect('dashboard')
-all_attempts = ExamAttempt.objects.filter(
-exam_set__creator=request.user
-).select_related(
-'user', 'exam_set', 'record', 'released_by'
-).order_by('-end_time')
-stats = {
-'total_attempts': all_attempts.count(),
-'first_attempts': all_attempts.filter(is_first_attempt=True).count(),
-'practice_attempts': all_attempts.filter(is_first_attempt=False).count(),
-'submitted': all_attempts.filter(status='SUBMITTED').count(),
-'graded': all_attempts.filter(status='GRADED').count(),
-'pending_grading': all_attempts.filter(status='GRADING_PENDING').count(),
-'results_released': all_attempts.filter(results_released=True).count(),
-}
-pending_release = all_attempts.filter(
-status='SUBMITTED',
-results_released=False
-).count()
-status_filter = request.GET.get('status', 'all')
-if status_filter == 'submitted':
-attempts = all_attempts.filter(status='SUBMITTED')
-elif status_filter == 'graded':
-attempts = all_attempts.filter(status='GRADED')
-elif status_filter == 'pending':
-attempts = all_attempts.filter(status='GRADING_PENDING')
-elif status_filter == 'released':
-attempts = all_attempts.filter(results_released=True)
-elif status_filter == 'unreleased':
-attempts = all_attempts.filter(results_released=False, status='GRADED')
-else:
-attempts = all_attempts
-search_query = request.GET.get('search', '')
-if search_query:
-attempts = attempts.filter(
-Q(user__username__icontains=search_query) |
-Q(user__email__icontains=search_query) |
-Q(user__first_name__icontains=search_query) |
-Q(user__last_name__icontains=search_query) |
-Q(exam_set__title__icontains=search_query)
-)
-paginator = Paginator(attempts, 20)
-page = request.GET.get('page', 1)
-attempts_page = paginator.get_page(page)
-context = {
-'attempts': attempts_page,
-'stats': stats,
-'pending_release': pending_release,
-'current_filters': {
-'status': status_filter,
-'search': search_query,
-},
-'is_paginated': attempts_page.has_other_pages(),
-}
-return render(request, self.template_name, context)
-class SetterAttemptDetailView(LoginRequiredMixin, DetailView):
-model = ExamAttempt
-template_name = 'exams/setter_attempt_detail.html'
-context_object_name = 'attempt'
-def get_queryset(self):
-return ExamAttempt.objects.filter(
-exam_set__creator=self.request.user
-).select_related('user', 'exam_set', 'record')
-def get_context_data(self, **kwargs):
-context = super().get_context_data(**kwargs)
-attempt = self.object
-answers = attempt.answers.select_related('question').order_by('question__section__order', 'question__section_order')
-context['answers'] = answers
-if attempt.end_time and attempt.start_time:
-duration = (attempt.end_time - attempt.start_time).total_seconds() / 60
-context['duration_minutes'] = round(duration, 1)
-return context
-class SetterReleaseResultsView(LoginRequiredMixin, View):
-template_name = 'exams/setter_release_results.html'
-def get(self, request, pk):
-attempt = get_object_or_404(ExamAttempt, pk=pk)
-if attempt.exam_set.creator != request.user:
-messages.error(request, "You don't have permission to release these results")
-return redirect('exams:setter_dashboard')
-answers = attempt.answers.select_related('question').order_by('question__section__order', 'question__section_order')
-context = {
-'attempt': attempt,
-'answers': answers,
-'student': attempt.user,
-'exam_set': attempt.exam_set,
-}
-return render(request, self.template_name, context)
-def post(self, request, pk):
-attempt = get_object_or_404(ExamAttempt, pk=pk)
-if attempt.exam_set.creator != request.user:
-messages.error(request, "Permission denied")
-return redirect('exams:setter_dashboard')
-action = request.POST.get('action')
-if action == 'release':
-total_points = 0
-earned_points = 0
-for answer in attempt.answers.all():
-is_correct = request.POST.get(f'q_{answer.id}_correct') == 'true'
-feedback = request.POST.get(f'feedback_{answer.id}', '')
-answer.is_correct = is_correct
-answer.save()
-Grading.objects.update_or_create(
-attempt=attempt,
-question=answer.question,
-defaults={
-'is_correct': is_correct,
-'feedback': feedback,
-'graded_by': request.user,
-'grading_source': 'TEACHER_REVIEW'
-}
-)
-total_points += answer.question.points
-if is_correct:
-earned_points += answer.question.points
-if attempt.is_first_attempt:
-score_percentage = (earned_points / total_points * 100) if total_points > 0 else 0
-record = ExamRecord.objects.create(
-user=attempt.user,
-exam_set=attempt.exam_set,
-title=attempt.exam_set.title,
-description=attempt.exam_set.description,
-total_questions=attempt.exam_set.questions.count(),
-total_points=total_points,
-earned_points=earned_points,
-score_percentage=score_percentage,
-duration_minutes=int((attempt.end_time - attempt.start_time).total_seconds() / 60),
-)
-for idx, answer in enumerate(attempt.answers.order_by('question__section__order', 'question__section_order'), 1):
-grading = Grading.objects.filter(attempt=attempt, question=answer.question).first()
-ExamRecordAnswer.objects.create(
-record=record,
-question_text=answer.question.text,
-question_type=answer.question.question_type,
-points=answer.question.points,
-student_answer=answer.text_answer or answer.mcq_answer,
-is_correct=answer.is_correct,
-earned_points=answer.question.points if answer.is_correct else 0,
-teacher_feedback=grading.feedback if grading else '',
-feedback_from=request.user,
-order=idx
-)
-attempt.record = record
-attempt.results_released = True
-attempt.released_at = timezone.now()
-attempt.released_by = request.user
-attempt.release_notes = request.POST.get('release_notes', '')
-attempt.status = 'GRADED'
-attempt.save()
-messages.success(
-request,
-f"✅ Results released for {attempt.user.username}. Student can now view their report."
-)
-elif action == 'save_draft':
-for answer in attempt.answers.filter(question__question_type='TEXT'):
-feedback = request.POST.get(f'feedback_{answer.id}', '')
-if feedback:
-Grading.objects.update_or_create(
-attempt=attempt,
-question=answer.question,
-defaults={
-'feedback': feedback,
-'graded_by': request.user,
-'grading_source': 'TEACHER_REVIEW'
-}
-)
-messages.info(request, "Feedback saved as draft. Results not yet released.")
-return redirect('exams:setter_release_results', pk=attempt.id)
-return redirect('exams:setter_dashboard')
-class QuestionCreateView(LoginRequiredMixin, CreateView):
-template_name = 'exams/question_form.html'
-def get_form_class(self):
-question_type = self.request.GET.get('type')
-if question_type == QUESTION_TYPE_MCQ:
-return MCQQuestionForm
-return TextQuestionForm
-def get_template_names(self):
-question_type = self.request.GET.get('type')
-if question_type == QUESTION_TYPE_MCQ:
-return ['exams/mcq_question_form.html']
-return ['exams/text_question_form.html']
-def form_valid(self, form):
-form.instance.exam_set = get_object_or_404(ExamSet, pk=self.kwargs['exam_set_id'])
-form.instance.created_by = self.request.user
-return super().form_valid(form)
-def get_success_url(self):
-return reverse('exams:exam_set_detail', kwargs={'pk': self.kwargs['exam_set_id']})
-def get_context_data(self, **kwargs):
-context = super().get_context_data(**kwargs)
-context['exam_set'] = get_object_or_404(ExamSet, pk=self.kwargs['exam_set_id'])
-return context
-class QuestionUpdateView(LoginRequiredMixin, UpdateView):
-model = Question
-template_name = 'exams/question_form.html'
-def get_form_class(self):
-if self.object.question_type == QUESTION_TYPE_MCQ:
-return MCQQuestionForm
-return TextQuestionForm
-def get_template_names(self):
-if self.object.question_type == QUESTION_TYPE_MCQ:
-return ['exams/mcq_question_form.html']
-return ['exams/text_question_form.html']
-def get_success_url(self):
-return reverse('exams:exam_set_detail', kwargs={'pk': self.object.exam_set.id})
-def add_mcq_question(request, set_id):
-exam_set = get_object_or_404(ExamSet, id=set_id)
-if request.method == 'POST':
-form = MCQQuestionForm(request.POST)
-if form.is_valid():
-question = form.save(commit=False)
-question.exam_set = exam_set
-question.save()
-return redirect('exams:exam_set_detail', pk=exam_set.id)
-else:
-form = MCQQuestionForm()
-return render(request, 'exams/mcq_question_form.html', {
-'form': form,
-'exam_set': exam_set,
-})
-def add_text_question(request, set_id):
-exam_set = get_object_or_404(ExamSet, id=set_id)
-if request.method == 'POST':
-form = TextQuestionForm(request.POST)
-if form.is_valid():
-question = form.save(commit=False)
-question.exam_set = exam_set
-question.question_type = 'TEXT'
-question.save()
-return redirect('exams:exam_set_detail', pk=exam_set.id)
-else:
-form = TextQuestionForm()
-return render(request, 'exams/text_question_form.html', {
-'form': form,
-'exam_set': exam_set
-})
-class GradingDashboardView(LoginRequiredMixin, ListView):
-model = ExamAttempt
-template_name = 'exams/grading_dashboard.html'
-context_object_name = 'pending_attempts'
-def get_queryset(self):
-return ExamAttempt.objects.filter(
-status='GRADING_PENDING',
-exam_set__creator=self.request.user
-).order_by('-end_time')
-class GradingInterfaceView(LoginRequiredMixin, View):
-template_name = 'exams/grading_interface.html'
-def get(self, request, pk):
-attempt = get_object_or_404(ExamAttempt, pk=pk)
-if attempt.exam_set.creator != request.user:
-messages.error(request, "You don't have permission to grade this attempt")
-return redirect('exams:grading_dashboard')
-text_questions = attempt.exam_set.questions.filter(question_type=QUESTION_TYPE_TEXT)
-text_answers = Answer.objects.filter(
-attempt=attempt,
-question__in=text_questions
-).select_related('question')
-redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
-current_index = int(redis_data.get('grading_index', 0))
-if text_answers and current_index < len(text_answers):
-current_answer = text_answers[current_index]
-auto_grade = Grading.objects.filter(
-attempt=attempt,
-question=current_answer.question,
-grading_source='AUTO'
-).first()
-initial = {
-'is_correct': auto_grade.is_correct if auto_grade else True,
-'feedback': auto_grade.feedback if auto_grade else ''
-}
-form = GradingForm(initial=initial)
-else:
-current_answer = None
-form = None
-context = {
-'attempt': attempt,
-'answers': text_answers,
-'current_answer': current_answer,
-'current_index': current_index,
-'form': form,
-'total_questions': len(text_answers),
-'auto_grade': auto_grade if current_answer else None
-}
-return render(request, self.template_name, context)
-def post(self, request, pk):
-attempt = get_object_or_404(ExamAttempt, pk=pk)
-if attempt.exam_set.creator != request.user:
-messages.error(request, "You don't have permission to grade this attempt")
-return redirect('exams:grading_dashboard')
-answer = get_object_or_404(Answer, pk=request.POST.get('answer_id'))
-form = GradingForm(request.POST)
-if form.is_valid():
-Grading.objects.update_or_create(
-attempt=attempt,
-question=answer.question,
-defaults={
-'is_correct': form.cleaned_data['is_correct'],
-'feedback': form.cleaned_data['feedback'],
-'graded_by': request.user,
-'grading_source': 'TEACHER_REVIEW'
-}
-)
-answer.is_correct = form.cleaned_data['is_correct']
-answer.save()
-text_answers = Answer.objects.filter(
-attempt=attempt,
-question__question_type=QUESTION_TYPE_TEXT
-).order_by('question__order')
-total_questions = text_answers.count()
-redis_data = redis_service.get_attempt_state(str(attempt.id)) or {}
-current_index = int(redis_data.get('grading_index', 0))
-if 'next' in request.POST and current_index < total_questions - 1:
-redis_data['grading_index'] = str(current_index + 1)
-redis_service.cache_attempt_state(str(attempt.id), redis_data)
-return redirect('exams:grading_interface', pk=attempt.id)
-elif 'prev' in request.POST and current_index > 0:
-redis_data['grading_index'] = str(current_index - 1)
-redis_service.cache_attempt_state(str(attempt.id), redis_data)
-return redirect('exams:grading_interface', pk=attempt.id)
-return redirect('exams:grading_submit', pk=attempt.id)
-return redirect('exams:grading_interface', pk=attempt.id)
-class GradingSubmitView(LoginRequiredMixin, View):
-def post(self, request, pk):
-attempt = get_object_or_404(ExamAttempt, pk=pk)
-if attempt.exam_set.creator != request.user:
-messages.error(request, "You don't have permission to grade this attempt")
-return redirect('exams:grading_dashboard')
-total_points = 0
-earned_points = 0
-for answer in attempt.answers.all():
-total_points += answer.question.points
-if answer.is_correct:
-earned_points += answer.question.points
-attempt.final_score = (earned_points / total_points * 100) if total_points > 0 else 0
-attempt.status = 'GRADED'
-attempt.graded_at = timezone.now()
-attempt.save()
-redis_service.delete_attempt_state(str(attempt.id))
-messages.success(request, "Grading completed successfully!")
-return redirect('exams:exam_result', pk=attempt.id)
-class ExamResultView(LoginRequiredMixin, DetailView):
-model = ExamAttempt
-template_name = 'exams/exam_result.html'
-context_object_name = 'attempt'
-def get_queryset(self):
-if self.request.user.profile.role == 'setter':
-return ExamAttempt.objects.filter(exam_set__creator=self.request.user)
-return ExamAttempt.objects.filter(user=self.request.user)
-def get_context_data(self, **kwargs):
-context = super().get_context_data(**kwargs)
-attempt = self.object
-answers = attempt.answers.select_related('question').order_by('question__order')
-context['answers'] = answers
-correct_answers = answers.filter(is_correct=True).count()
-context['correct_answers'] = correct_answers
-context['incorrect_answers'] = answers.count() - correct_answers
-return context
-class ExamResultListView(LoginRequiredMixin, ListView):
-model = ExamAttempt
-template_name = 'exams/exam_result_list.html'
-context_object_name = 'attempts'
-def get_queryset(self):
-return ExamAttempt.objects.filter(user=self.request.user).order_by('-start_time')
-from django.http import JsonResponse
-def debug_questions(request, set_id):
-exam_set = get_object_or_404(ExamSet, id=set_id)
-questions = Question.objects.filter(exam_set=exam_set).select_related('section')
-data = {
-'exam_set': exam_set.title,
-'total_questions': questions.count(),
-'questions': []
-}
-for q in questions:
-data['questions'].append({
-'id': str(q.id),
-'text': q.text[:50],
-'type': q.question_type,
-'section': q.section.letter if q.section else 'No section',
-'has_reference': bool(q.reference_answer),
-'max_length': q.max_length
-})
-return JsonResponse(data)
+is_auto_submit = request.POST.get('auto', '0') == '1'
+return self.submit_exam(request, attempt, is_auto_submit)
+def submit_exam(self, request, attempt, is_auto_submit=False):
 
 === repo2.py ===
 import subprocess, sys, os, re
@@ -2774,115 +2307,90 @@ Utility function to get featured pass papers for homepage
 {% endblock %}
 {% block content %}
 <h1 class="text-xl font-bold text-slate-800">{{ attempt.exam_set.title }}</h1>
-<span class="text-sm text-slate-500">Total Marks: {{ total_marks }}</span>
-<span class="text-sm text-slate-500">Questions: {{ total_questions }}</span>
-<span class="text-sm text-slate-500">Earned: {{ earned_marks }}</span>
+📊 Total: {{ total_marks }} marks
+❓ {{ total_questions }} questions
+✅ {{ answered_count }} answered
 {% if attempt.is_first_attempt %}
 <div id="timer" class="text-2xl font-mono font-bold {% if time_remaining_seconds < 300 %}timer-warning{% endif %}">
 {{ time_remaining_display }}
 {% else %}
 {{ time_elapsed_display|default:"0:00" }}
 {% endif %}
+<a href="{% url 'exams:exam_submit' pk=attempt.id %}"
 <div class="h-full bg-blue-600 progress-bar" style="width: {{ progress_percent }}%;"></div>
 {% for section in sections %}
 <button onclick="goToFirstQuestionInSection('{{ section.id }}')"
-{% if section.id == current_section.id %}active{% endif %}
-{% if section.completed_count == section.question_count %}completed{% endif %}">
-Section {{ section.letter }}: {{ section.name }}
-<span class="ml-2 text-xs opacity-75">({{ section.completed_count }}/{{ section.question_count }})</span>
+{% if section.id == current_section.id %}bg-blue-50 text-blue-700 font-medium{% else %}hover:bg-slate-50{% endif %}">
+<span>Section {{ section.letter }}: {{ section.name }}</span>
+{{ section.completed_count }}/{{ section.question_count }}
+{% for q in section.questions %}
+<button onclick="goToQuestion('{{ q.id }}')"
+{% if q.id == question.id %}active bg-blue-600 text-white border-blue-600
+{% elif q.answered %}answered bg-green-500 text-white border-green-500
+{% else %}bg-white border-slate-200 hover:border-blue-300{% endif %}"
+title="{{ q.display_number }}">
+{{ q.display_number }}
 {% endfor %}
-Section {{ current_section.letter }}: {{ current_section.name }}
-{% if question.grading_type %}
-{% if question.grading_type == 'SINGLE' %}grading-single
-{% elif question.grading_type == 'MULTIPLE' %}grading-multiple
-{% elif question.grading_type == 'KEY_POINTS' %}grading-keypoints
-{% elif question.grading_type == 'COMBINATION' %}grading-combination
-{% endif %}">
-{{ question.get_grading_type_display }}
-{% endif %}
-Question {{ question.display_number }}
+{% endfor %}
+<span class="font-medium">{{ answered_count }}/{{ total_questions }}</span>
+<span class="font-medium">{{ earned_marks }}/{{ total_marks }}</span>
+{% if question %}
+Section {{ current_section.letter }} - Question {{ question.display_number }}
 {% if question.part %}
-<span class="text-sm font-normal text-slate-500 ml-2">(Part {{ question.part }})</span>
-{% endif %}
-{% if current_section.instructions %}
-<p class="text-sm text-slate-500 mt-2">{{ current_section.instructions }}</p>
+Part {{ question.part }}
 {% endif %}
 {{ question.points }} marks
-{% if question.grading_type == 'KEY_POINTS' and question.key_points %}
-{% for kp in question.key_points %}
-<li>{{ kp.point }} ({{ kp.points }} marks)</li>
-{% endfor %}
-{% elif question.grading_type == 'COMBINATION' and question.required_items %}
-{% for item in question.required_items %}
-<li>{{ item }} ({{ question.points_per_item }} mark{% if question.points_per_item > 1 %}s{% endif %})</li>
-{% endfor %}
+{% if question.question_type == 'TEXT' %}
+{{ question.answers_required }} answers required
 {% endif %}
-<p class="text-slate-800">{{ question.text|linebreaks }}</p>
+{% if current_section.instructions %}
+{{ current_section.instructions }}
+{% endif %}
+<p class="text-slate-800 text-lg">{{ question.text|linebreaks }}</p>
 <form method="post" id="answer-form" action="{% url 'exams:exam_interface' pk=attempt.id %}">
 {% csrf_token %}
 <input type="hidden" name="question_id" value="{{ question.id }}">
-<input type="hidden" name="next_question_id" value="{{ next_question.id|default:'' }}">
-<input type="hidden" name="prev_question_id" value="{{ previous_question.id|default:'' }}">
+<input type="hidden" name="next_question_id" id="next_question_id" value="{{ next_question.id|default:'' }}">
+<input type="hidden" name="prev_question_id" id="prev_question_id" value="{{ previous_question.id|default:'' }}">
 {% if question.question_type == 'MCQ' %}
 {% for choice in question.choices %}
-<label class="flex items-center p-4 border rounded-xl cursor-pointer transition {% if form.mcq_answer.value == choice.letter %}bg-blue-50 border-blue-300{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
+{% if form.mcq_answer.value == choice.letter %}bg-blue-50 border-blue-300{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
 <input type="radio" name="mcq_answer" value="{{ choice.letter }}" class="mr-3"
 {% if form.mcq_answer.value == choice.letter %}checked{% endif %}>
 <span class="font-medium text-slate-700">{{ choice.letter }}.</span>
 <span class="ml-2 text-slate-600">{{ choice.text }}</span>
 {% endfor %}
 {% else %}
-maxlength="{{ question.max_length }}"
-placeholder="Type your answer here...">{{ form.text_answer.value|default:'' }}</textarea>
-<span id="char-count">0</span> / {{ question.max_length }} characters
-{% if question.grading_type == 'KEY_POINTS' and question.key_points %}
-{% elif question.grading_type == 'COMBINATION' and question.required_items %}
-{% elif question.grading_type == 'MULTIPLE' %}
-{% endif %}
+<span class="font-bold">{{ question.answers_required }}</span> answer(s).
+Each correct answer is worth <span class="font-bold">{{ question.points_per_answer }}</span> points.
+Total possible: <span class="font-bold">{{ question.points }}</span> points.
 {% endif %}
 {% if previous_question %}
 {% else %}
 {% endif %}
 {% if next_question %}
 {% else %}
+<a href="{% url 'exams:exam_submit' pk=attempt.id %}"
 {% endif %}
-{% for section in sections %}
-<span>Section {{ section.letter }}</span>
-<span>{{ section.completed_count }}/{{ section.question_count }}</span>
-{% for q in section.questions %}
-<button onclick="goToQuestion('{{ q.id }}')"
-{% if q.id == question.id %}active
-{% elif q.answered %}answered
-{% else %}bg-slate-100 text-slate-600 hover:bg-slate-200{% endif %}
-{% if q.grading_type %}has-tip{% endif %}"
-title="{{ q.display_number }} - {{ q.get_grading_type_display }}">
-{{ q.display_number }}
-{% endfor %}
-{% endfor %}
-{% for section in sections %}
-<span>Section {{ section.letter }}</span>
-0/{{ section.total_marks }}
-{% endfor %}
-<span>{{ earned_marks }}/{{ total_marks }}</span>
-You have answered {{ answered_count }} out of {{ total_questions }} questions.
-{% if unanswered_count > 0 %}
-<span class="text-amber-600 font-medium">{{ unanswered_count }} questions are unanswered.</span>
+{% else %}
+<a href="{% url 'exams:student_dashboard' %}"
 {% endif %}
-{% if text_questions_count > 0 %}
-<span class="text-blue-600"> {{ text_questions_count }} question(s) will be auto-graded based on their type.</span>
-{% endif %}
-<form method="post" action="{% url 'exams:exam_submit' pk=attempt.id %}" class="flex-1">
-{% csrf_token %}
-{% endblock %}
-{% block extra_js %}
 {% if attempt.is_first_attempt %}
 let totalSeconds = {{ time_remaining_seconds }};
-{% else %}
-let elapsedSeconds = {{ time_elapsed_seconds|default:0 }};
+form.action = "{% url 'exams:exam_submit' pk=attempt.id %}";
+csrfInput.value = '{{ csrf_token }}';
 {% endif %}
-const sections = {{ sections|safe }};
-{% if question.question_type != 'MCQ' %}
-const maxLength = {{ question.max_length }};
+{% for section in sections %}
+{% if section.id %}
+if ('{{ section.id }}' === sectionId) {
+{% if section.questions.0.id %}
+goToQuestion('{{ section.questions.0.id }}');
+{% endif %}
+{% endif %}
+{% endfor %}
+{% if question and question.question_type != 'MCQ' %}
+const answersRequired = {{ question.answers_required|default:1 }};
+const maxLength = {{ question.max_length|default:1000 }};
 {% endif %}
 {% if attempt.is_first_attempt %}
 fetch("{% url 'exams:exam_interface' pk=attempt.id %}", {
@@ -2962,26 +2470,28 @@ fetch("{% url 'exams:exam_interface' pk=attempt.id %}", {
 {% endif %}
 {% endblock %}
 
+=== templates/exams/exam_set_confirm_delete.html ===
+{% extends "base.html" %}
+{% block title %}Delete Exam Set | Spaces{% endblock %}
+{% block content %}
+<p class="text-slate-600 mt-2">Are you sure you want to delete "<strong>{{ object.title }}</strong>"?</p>
+<li>The exam set "{{ object.title }}"</li>
+<li>All {{ object.questions.count }} questions in this exam</li>
+{% csrf_token %}
+<a href="{% url 'exams:exam_set_detail' object.id %}"
+{% endblock %}
+
 === templates/exams/exam_set_detail.html ===
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{{ exam_set.title }} | Spaces{% endblock %}
 {% block content %}
-<a href="{% url 'exams:exam_set_list' %}" class="inline-flex items-center text-sm text-slate-600 hover:text-slate-900">
-{% if exam_set.set_type == 'FREE' %}bg-green-500 text-white
-{% elif exam_set.set_type == 'PREMIUM' %}bg-blue-500 text-white
-{% else %}bg-yellow-500 text-white{% endif %}">
+<a href="{% url 'exams:exam_set_list' %}" class="inline-flex items-center text-sm text-blue-600 hover:text-blue-800 transition">
 {{ exam_set.get_set_type_display }}
 {% if exam_set.reward_eligible %}
 {% endif %}
-<h1 class="text-3xl md:text-4xl font-bold">{{ exam_set.title }}</h1>
-<p class="mt-3 text-blue-100 max-w-2xl">{{ exam_set.description }}</p>
-<div class="text-3xl font-bold">{{ total_questions }}</div>
-<div class="text-xl font-bold mt-2">{{ total_marks }}</div>
-<span class="text-sm">{{ exam_set.duration_minutes }} minutes</span>
-<span class="text-sm">Created by {{ exam_set.creator.username }}</span>
-<span class="text-sm">{{ sections.count }} sections</span>
-<span class="text-sm">{{ mcq_count }} MCQ, {{ text_count }} Text</span>
+<h1 class="text-3xl md:text-4xl font-bold mb-3">{{ exam_set.title }}</h1>
+<p class="text-blue-100 max-w-2xl">{{ exam_set.description }}</p>
 {% if results_available %}
 <a href="{% url 'exams:student_record' record.id %}"
 {% elif has_first_attempt %}
@@ -2992,43 +2502,64 @@ fetch("{% url 'exams:exam_interface' pk=attempt.id %}", {
 {% if user == exam_set.creator %}
 <a href="{% url 'exams:manage_sections' exam_set.id %}"
 {% endif %}
+<div class="text-3xl font-bold">{{ total_questions }}</div>
+<div class="text-3xl font-bold">{{ total_marks }}</div>
+<div class="text-3xl font-bold">{{ exam_set.duration_minutes }}</div>
+<div class="text-3xl font-bold">{{ sections.count }}</div>
 {% for section in sections %}
 Section {{ section.letter }}: {{ section.name }}
 {% if section.instructions %}
-<p class="text-sm text-slate-500 mt-1">{{ section.instructions }}</p>
+<p class="text-sm text-slate-600 mt-1">{{ section.instructions }}</p>
 {% endif %}
-{{ section.total_marks }} marks
+<span class="text-lg font-bold text-blue-600">{{ section.total_marks }}</span>
 {% if section.questions.exists %}
 {% for question in section.questions.all %}
-{{ question.display_number }}
-{% if question.question_type == 'MCQ' %}bg-purple-100 text-purple-800
-{% else %}bg-emerald-100 text-emerald-800{% endif %}">
+<div class="border rounded-xl p-4 {% if question.question_type == 'MCQ' %}bg-purple-50 border-purple-200{% else %}bg-emerald-50 border-emerald-200{% endif %}">
+<span class="font-bold text-slate-700">{{ question.display_number }}.</span>
+<span class="px-2 py-1 text-xs rounded-full {% if question.question_type == 'MCQ' %}bg-purple-200 text-purple-800{% else %}bg-emerald-200 text-emerald-800{% endif %}">
 {{ question.get_question_type_display }}
 <span class="text-sm text-slate-500">{{ question.points }} marks</span>
 {% if question.difficulty %}
-{% if question.difficulty == 'EASY' %}bg-green-100 text-green-800
-{% elif question.difficulty == 'MEDIUM' %}bg-yellow-100 text-yellow-800
-{% else %}bg-red-100 text-red-800{% endif %}">
+{% if question.difficulty == 'EASY' %}bg-green-200 text-green-800
+{% elif question.difficulty == 'MEDIUM' %}bg-yellow-200 text-yellow-800
+{% else %}bg-red-200 text-red-800{% endif %}">
 {{ question.get_difficulty_display }}
 {% endif %}
-<p class="text-slate-800">{{ question.text|linebreaks }}</p>
+<p class="text-slate-800 mb-3">{{ question.text|linebreaks }}</p>
 {% if question.question_type == 'MCQ' and question.choices %}
 {% for choice in question.choices %}
-<span class="font-mono mr-2">{{ choice.letter }}.</span> {{ choice.text }}
+<span class="font-mono">{{ choice.letter }}.</span>
+<span>{{ choice.text }}</span>
 {% endfor %}
-✓ Correct answer: {{ question.correct_choice }}
 {% endif %}
-{% if question.question_type == 'TEXT' and question.reference_answer %}
-<p class="text-sm text-slate-700 mt-1">{{ question.reference_answer|truncatechars:150 }}</p>
+{% if question.question_type == 'TEXT' %}
+<span class="font-medium">Answer format:</span> Provide {{ question.answers_required }} answer(s), {{ question.points_per_answer }} points each
+{% endif %}
+{% if user == exam_set.creator %}
+<a href="{% url 'exams:edit_question' question.id %}"
+<button onclick="openDeleteQuestionModal('{{ question.id }}')"
 {% endif %}
 {% endfor %}
 {% else %}
+{% if user == exam_set.creator %}
+<a href="{% url 'exams:add_question_to_section' section.id %}?type=TEXT" class="text-blue-600 hover:underline block mt-2">
+{% endif %}
 {% endif %}
 {% empty %}
 {% if user == exam_set.creator %}
-<a href="{% url 'exams:manage_sections' exam_set.id %}" class="inline-flex items-center px-6 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700">
+<a href="{% url 'exams:manage_sections' exam_set.id %}"
 {% endif %}
 {% endfor %}
+{% if user == exam_set.creator %}
+<p class="text-slate-600 mt-2">Are you sure you want to delete "<strong>{{ exam_set.title }}</strong>"?</p>
+<li>The exam set "{{ exam_set.title }}"</li>
+<li>All {{ total_questions }} questions in this exam</li>
+<li>All {{ sections.count }} sections</li>
+<form method="post" action="{% url 'exams:exam_set_delete' exam_set.id %}">
+{% csrf_token %}
+{% csrf_token %}
+form.action = "{% url 'exams:delete_question' 0 %}".replace('0', questionId);
+{% endif %}
 {% endblock %}
 
 === templates/exams/exam_set_form.html ===
@@ -3135,6 +2666,106 @@ You have {{ unanswered_count }} unanswered question(s). You can still go back an
 <a href="{% url 'exams:exam_interface' pk=attempt.id %}"
 <form method="post" action="{% url 'exams:exam_submit' pk=attempt.id %}" class="inline">
 {% csrf_token %}
+{% endblock %}
+
+=== templates/exams/examattempt_list.html ===
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Exam Attempts | Spaces{% endblock %}
+{% block content %}
+<p class="text-3xl font-bold text-blue-600">{{ total_attempts|default:'0' }}</p>
+<p class="text-3xl font-bold text-purple-600">{{ first_attempts|default:'0' }}</p>
+<p class="text-3xl font-bold text-green-600">{{ practice_attempts|default:'0' }}</p>
+<p class="text-3xl font-bold text-amber-600">{{ pending_review|default:'0' }}</p>
+value="{{ request.GET.search|default:'' }}"
+<option value="IN_PROGRESS" {% if request.GET.status == 'IN_PROGRESS' %}selected{% endif %}>In Progress</option>
+<option value="SUBMITTED" {% if request.GET.status == 'SUBMITTED' %}selected{% endif %}>Submitted</option>
+<option value="GRADED" {% if request.GET.status == 'GRADED' %}selected{% endif %}>Graded</option>
+<option value="AUTO_SUBMITTED" {% if request.GET.status == 'AUTO_SUBMITTED' %}selected{% endif %}>Auto Submitted</option>
+<option value="first" {% if request.GET.attempt_type == 'first' %}selected{% endif %}>First Attempts</option>
+<option value="practice" {% if request.GET.attempt_type == 'practice' %}selected{% endif %}>Practice</option>
+<a href="{% url 'exams:examattempt_list' %}"
+{% for attempt in attempts %}
+{{ attempt.user.username|first|upper }}
+<div class="font-medium text-slate-800">{{ attempt.user.get_full_name|default:attempt.user.username }}</div>
+<div class="text-sm text-slate-500">{{ attempt.user.email }}</div>
+<div class="font-medium text-slate-800">{{ attempt.exam_set.title }}</div>
+<div class="text-sm text-slate-500">{{ attempt.exam_set.questions.count }} questions</div>
+<div class="text-sm text-slate-600">{{ attempt.start_time|date:"M d, H:i" }}</div>
+{% if attempt.end_time %}
+<div class="text-sm text-slate-600">{{ attempt.end_time|date:"M d, H:i" }}</div>
+<div class="text-xs text-slate-400">{{ attempt.end_time|timesince }} ago</div>
+{% else %}
+{% endif %}
+{% if attempt.is_first_attempt %}
+{% else %}
+{% endif %}
+{% if attempt.status == 'IN_PROGRESS' %}
+{% elif attempt.status == 'SUBMITTED' %}
+{% elif attempt.status == 'GRADED' %}
+{% elif attempt.status == 'AUTO_SUBMITTED' %}
+{% endif %}
+{% if attempt.final_score %}
+{% if attempt.final_score >= 70 %}text-green-600
+{% elif attempt.final_score >= 50 %}text-amber-600
+{% else %}text-red-600{% endif %}">
+{{ attempt.final_score|floatformat:1 }}%
+{% else %}
+{% endif %}
+<a href="{% url 'exams:setter_attempt_detail' attempt.id %}"
+{% if attempt.status == 'SUBMITTED' and attempt.is_first_attempt %}
+<a href="{% url 'exams:setter_release_results' attempt.id %}"
+{% endif %}
+{% if attempt.record %}
+<a href="{% url 'exams:student_record' attempt.record.id %}"
+{% endif %}
+{% empty %}
+{% endfor %}
+{% if is_paginated %}
+Showing {{ page_obj.start_index }} to {{ page_obj.end_index }} of {{ page_obj.paginator.count }} attempts
+{% if page_obj.has_previous %}
+<a href="?page={{ page_obj.previous_page_number }}{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}{% if request.GET.attempt_type %}&attempt_type={{ request.GET.attempt_type }}{% endif %}"
+{% endif %}
+<span class="px-4 py-2 bg-blue-600 text-white rounded-lg">{{ page_obj.number }}</span>
+{% if page_obj.has_next %}
+<a href="?page={{ page_obj.next_page_number }}{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}{% if request.GET.attempt_type %}&attempt_type={{ request.GET.attempt_type }}{% endif %}"
+{% endif %}
+{% endif %}
+{% endblock %}
+
+=== templates/exams/grading_dashboard.html ===
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Grading Dashboard | Spaces{% endblock %}
+{% block content %}
+<p class="text-3xl font-bold text-amber-600">{{ pending_count|default:'0' }}</p>
+<p class="text-3xl font-bold text-blue-600">{{ total_attempts|default:'0' }}</p>
+<p class="text-3xl font-bold text-purple-600">{{ text_questions_count|default:'0' }}</p>
+<p class="text-3xl font-bold text-green-600">{{ graded_today|default:'0' }}</p>
+{% if pending_attempts %}
+{% for attempt in pending_attempts %}
+{{ attempt.user.username|first|upper }}
+<div class="font-medium text-slate-800">{{ attempt.user.get_full_name|default:attempt.user.username }}</div>
+<div class="text-sm text-slate-500">{{ attempt.user.email }}</div>
+<div class="font-medium text-slate-800">{{ attempt.exam_set.title }}</div>
+<div class="text-sm text-slate-500">{{ attempt.exam_set.questions.count }} questions</div>
+<div class="text-sm text-slate-600">{{ attempt.end_time|date:"M d, Y H:i" }}</div>
+<div class="text-xs text-slate-400">{{ attempt.end_time|timesince }} ago</div>
+{% with text_count=attempt.answers.filter.isnull.count %}
+{{ attempt.answers.count }} answer(s)
+{% endwith %}
+<a href="{% url 'exams:setter_release_results' attempt.id %}"
+{% endfor %}
+{% else %}
+{% endif %}
+{% if recent_graded %}
+{% for attempt in recent_graded %}
+<p class="font-medium text-slate-800">{{ attempt.user.get_full_name|default:attempt.user.username }}</p>
+<p class="text-sm text-slate-500">{{ attempt.exam_set.title }}</p>
+<p class="text-sm text-slate-600">Graded {{ attempt.released_at|timesince }} ago</p>
+<p class="text-xs text-slate-400">{{ attempt.final_score|floatformat:1 }}%</p>
+{% endfor %}
+{% endif %}
 {% endblock %}
 
 === templates/exams/grading_interface.html ===
@@ -3336,48 +2967,66 @@ Released on {{ attempt.released_at|date:"M d, Y" }}
 
 === templates/exams/setter_dashboard.html ===
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Setter Dashboard | Spaces{% endblock %}
 {% block content %}
-<div class="text-2xl font-bold">{{ stats.total_attempts }}</div>
-<div class="text-2xl font-bold text-blue-600">{{ stats.first_attempts }}</div>
-<div class="text-2xl font-bold text-green-600">{{ stats.practice_attempts }}</div>
-<div class="text-2xl font-bold text-purple-600">{{ stats.results_released }}</div>
+<p class="text-3xl font-bold text-slate-800">{{ stats.total_attempts }}</p>
+<p class="text-3xl font-bold text-blue-600">{{ stats.first_attempts }}</p>
+<p class="text-3xl font-bold text-green-600">{{ stats.practice_attempts }}</p>
+<p class="text-3xl font-bold text-amber-600">{{ stats.results_released }}</p>
 {% if pending_release > 0 %}
-<p class="text-sm text-yellow-600">{{ pending_release }} exam(s) waiting for review and release</p>
+<p class="font-medium text-amber-800">{{ pending_release }} exam(s) waiting for review and release</p>
 {% endif %}
+value="{{ current_filters.search }}"
 <option value="all" {% if current_filters.status == 'all' %}selected{% endif %}>All Attempts</option>
 <option value="submitted" {% if current_filters.status == 'submitted' %}selected{% endif %}>Submitted (Pending)</option>
 <option value="graded" {% if current_filters.status == 'graded' %}selected{% endif %}>Graded</option>
 <option value="released" {% if current_filters.status == 'released' %}selected{% endif %}>Results Released</option>
 <option value="unreleased" {% if current_filters.status == 'unreleased' %}selected{% endif %}>Graded Not Released</option>
-<input type="text" name="search" value="{{ current_filters.search }}"
+<a href="{% url 'exams:setter_dashboard' %}"
 {% for attempt in attempts %}
-<div class="font-medium">{{ attempt.user.get_full_name|default:attempt.user.username }}</div>
-<div class="text-sm text-gray-500">{{ attempt.user.email }}</div>
-<td class="px-6 py-4">{{ attempt.exam_set.title }}</td>
-{% if attempt.is_first_attempt %}bg-blue-100 text-blue-800{% else %}bg-green-100 text-green-800{% endif %}">
-{{ attempt.is_first_attempt|yesno:"First,Practice" }}
-<td class="px-6 py-4">{{ attempt.end_time|date:"M d, Y"|default:"-" }}</td>
-{% if attempt.status == 'GRADED' %}bg-green-100 text-green-800
-{% elif attempt.status == 'SUBMITTED' %}bg-yellow-100 text-yellow-800
-{% else %}bg-gray-100 text-gray-800{% endif %}">
-{{ attempt.get_status_display }}
-{% if attempt.results_released %}
-<span class="text-green-600" title="Released by {{ attempt.released_by.username }} on {{ attempt.released_at|date:'M d, Y' }}">
-✓ {{ attempt.released_at|date:"M d" }}
+{{ attempt.user.username|first|upper }}
+<div class="font-medium text-slate-800">{{ attempt.user.get_full_name|default:attempt.user.username }}</div>
+<div class="text-sm text-slate-500">{{ attempt.user.email }}</div>
+<div class="font-medium text-slate-800">{{ attempt.exam_set.title }}</div>
+<div class="text-sm text-slate-500">{{ attempt.exam_set.questions.count }} questions</div>
+{% if attempt.is_first_attempt %}
 {% else %}
 {% endif %}
-<a href="{% url 'exams:setter_attempt_detail' attempt.id %}" class="text-blue-600 hover:text-blue-900 mr-2">View</a>
-{% if attempt.status == 'SUBMITTED' %}
-<a href="{% url 'exams:setter_release_results' attempt.id %}" class="text-green-600 hover:text-green-900">Review & Release</a>
+{% if attempt.end_time %}
+<div class="text-sm text-slate-600">{{ attempt.end_time|date:"M d, Y" }}</div>
+<div class="text-xs text-slate-400">{{ attempt.end_time|timesince }} ago</div>
+{% else %}
+{% endif %}
+{% if attempt.status == 'GRADED' %}
+{% elif attempt.status == 'SUBMITTED' %}
+{% elif attempt.status == 'IN_PROGRESS' %}
+{% elif attempt.status == 'AUTO_SUBMITTED' %}
+{% else %}
+{{ attempt.get_status_display }}
+{% endif %}
+{% if attempt.results_released and attempt.released_at %}
+{{ attempt.released_at|date:"M d" }}
+{% if attempt.released_by %}
+<div class="text-xs text-slate-400">by {{ attempt.released_by.username }}</div>
+{% endif %}
+{% else %}
+{% endif %}
+<a href="{% url 'exams:setter_attempt_detail' attempt.id %}"
+{% if attempt.status == 'SUBMITTED' and attempt.is_first_attempt %}
+<a href="{% url 'exams:setter_release_results' attempt.id %}"
+{% endif %}
+{% if attempt.record %}
+<a href="{% url 'exams:student_record' attempt.record.id %}"
 {% endif %}
 {% empty %}
 {% endfor %}
 {% if is_paginated %}
+Showing {{ attempts.start_index }} to {{ attempts.end_index }} of {{ attempts.paginator.count }} attempts
 {% if attempts.has_previous %}
 <a href="?page={{ attempts.previous_page_number }}&status={{ current_filters.status }}&search={{ current_filters.search }}"
 {% endif %}
-<span class="px-4 py-2 bg-blue-600 text-white rounded">{{ attempts.number }}</span>
+<span class="px-4 py-2 bg-blue-600 text-white rounded-lg">{{ attempts.number }}</span>
 {% if attempts.has_next %}
 <a href="?page={{ attempts.next_page_number }}&status={{ current_filters.status }}&search={{ current_filters.search }}"
 {% endif %}
@@ -3534,32 +3183,40 @@ placeholder="Add feedback for this answer...">{{ answer.gradings.first.feedback|
 {% if question %}Update Text Question{% else %}Add Text Question{% endif %} | Spaces
 {% endblock %}
 {% block content %}
-{% if question %}Update Text Question{% else %}Add New Text Question{% endif %}
-<p><strong>Exam Set:</strong> {{ exam_set.title }}</p>
-<p><strong>Section:</strong> {{ section.letter }}: {{ section.name }}</p>
+<a href="{% url 'exams:manage_sections' exam_set.id %}" class="inline-flex items-center text-sm text-blue-600 hover:text-blue-800 transition">
+{% if question %}✏️ Edit Text Question{% else %}➕ Add New Text Question{% endif %}
+<span class="bg-white/20 px-3 py-1 rounded-full text-sm">{{ exam_set.title }}</span>
+<span class="bg-white/20 px-3 py-1 rounded-full text-sm">Section {{ section.letter }}: {{ section.name }}</span>
 {% csrf_token %}
-placeholder="Enter your question here...">{{ form.text.value|default:'' }}</textarea>
-<input type="number" name="points" value="{{ form.points.value|default:'1' }}"
+placeholder="e.g., List four major causes of World War II...">{{ form.text.value|default:'' }}</textarea>
+{% if form.text.errors %}
+<p class="mt-1 text-sm text-red-600">{{ form.text.errors.0 }}</p>
+{% endif %}
+value="{{ form.answers_required.value|default:'4' }}"
+{% if form.answers_required.errors %}
+<p class="mt-1 text-sm text-red-600">{{ form.answers_required.errors.0 }}</p>
+{% endif %}
+value="{{ form.points_per_answer.value|default:'2' }}"
+{% if form.points_per_answer.errors %}
+<p class="mt-1 text-sm text-red-600">{{ form.points_per_answer.errors.0 }}</p>
+{% endif %}
+value="{{ form.points.value|default:'8' }}"
+<input type="hidden" name="expected_answers" id="id_expected_answers" value='{{ form.expected_answers.value|default:"[]" }}'>
+{% if form.expected_answers.errors %}
+<p class="mt-2 text-sm text-red-600">{{ form.expected_answers.errors.0 }}</p>
+{% endif %}
 <input type="number" name="order" value="{{ form.order.value|default:'1' }}"
+<input type="number" name="section_order" value="{{ form.section_order.value|default:'1' }}"
+{% if form.section_order.errors %}
+<p class="mt-1 text-sm text-red-600">{{ form.section_order.errors.0 }}</p>
+{% endif %}
 <input type="text" name="part" value="{{ form.part.value|default:'' }}"
 <option value="EASY" {% if form.difficulty.value == 'EASY' %}selected{% endif %}>Easy</option>
 <option value="MEDIUM" {% if form.difficulty.value == 'MEDIUM' or not form.difficulty.value %}selected{% endif %}>Medium</option>
 <option value="HARD" {% if form.difficulty.value == 'HARD' %}selected{% endif %}>Hard</option>
-<option value="SINGLE" {% if form.grading_type.value == 'SINGLE' or not form.grading_type.value %}selected{% endif %}>
-<option value="MULTIPLE" {% if form.grading_type.value == 'MULTIPLE' %}selected{% endif %}>
-<option value="KEY_POINTS" {% if form.grading_type.value == 'KEY_POINTS' %}selected{% endif %}>
-<option value="COMBINATION" {% if form.grading_type.value == 'COMBINATION' %}selected{% endif %}>
-placeholder="Enter the model answer...">{{ form.reference_answer.value|default:'' }}</textarea>
-<textarea name="acceptable_answers" id="acceptable_answers_json" style="display: none;">{{ form.acceptable_answers.value|default:'[]' }}</textarea>
-value="{{ form.minimum_points_to_pass.value|default:'0' }}"
-<textarea name="key_points" id="key_points_json" style="display: none;">{{ form.key_points.value|default:'[]' }}</textarea>
-value="{{ form.points_per_item.value|default:'1' }}"
-value="{{ form.minimum_points_to_pass.value|default:'0' }}"
-<textarea name="required_items" id="required_items_json" style="display: none;">{{ form.required_items.value|default:'[]' }}</textarea>
-<input type="number" name="max_length" value="{{ form.max_length.value|default:'500' }}"
+<input type="number" name="max_length" value="{{ form.max_length.value|default:'1000' }}"
 <a href="{% url 'exams:manage_sections' exam_set.id %}"
-{% if question %}Update{% else %}Create{% endif %} Question
-{{ form.text.value|default:'Your question will appear here...' }}
+{% if question %}Update Question{% else %}Create Question{% endif %}
 {% endblock %}
 
 === templates/index.html ===

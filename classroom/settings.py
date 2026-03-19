@@ -1,18 +1,15 @@
 """
 Django settings for classroom project.
+Optimized for Railway.app Deployment
 """
 
 import os
+import dj_database_url
 from pathlib import Path
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv()
-# After load_dotenv()
-print("=== ENV VARIABLES ===")
-print(f"REDIS_URL from env: {os.getenv('REDIS_URL')}")
-print(f"CLOUDINARY_CLOUD_NAME: {os.getenv('CLOUDINARY_CLOUD_NAME')}")
-print("====================")
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -21,35 +18,32 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'django-insecure-default-key-change-this')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DEBUG', 'True') == 'True'
+DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
+# Allow Railway domains and local host
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '*').split(',')
+CSRF_TRUSTED_ORIGINS = ["https://*.railway.app", "https://*.up.railway.app"]
 
 # ============================================
-# AI MODELS OFFLINE CONFIGURATION - ADD THIS SECTION
+# AI MODELS OFFLINE CONFIGURATION
 # ============================================
-
-# Local directories for offline AI models
 SENTENCE_TRANSFORMERS_HOME = os.path.join(BASE_DIR, 'sentence_transformers')
 NLTK_DATA = os.path.join(BASE_DIR, 'nltk_data')
 
-# Create directories if they don't exist
 os.makedirs(SENTENCE_TRANSFORMERS_HOME, exist_ok=True)
 os.makedirs(NLTK_DATA, exist_ok=True)
 
-# Set environment variables for offline models
 os.environ['SENTENCE_TRANSFORMERS_HOME'] = SENTENCE_TRANSFORMERS_HOME
 os.environ['NLTK_DATA'] = NLTK_DATA
-
 # ============================================
 
-# Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
+    'whitenoise.runserver_nostatic',  # For static files in prod
     'django.contrib.staticfiles',
     
     # Third-party apps
@@ -69,6 +63,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # Critical for Railway static files
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -92,6 +87,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'core.context_processors.cloudinary_settings', # Added yours
             ],
         },
     },
@@ -100,13 +96,20 @@ TEMPLATES = [
 WSGI_APPLICATION = 'classroom.wsgi.application'
 ASGI_APPLICATION = 'classroom.asgi.application'
 
-# Database
+# Database - Uses DATABASE_URL from Railway, falls back to SQLite for local
 DATABASES = {
-    'default': {
+    'default': dj_database_url.config(
+        default=os.getenv('DATABASE_URL'),
+        conn_max_age=600,
+        conn_health_checks=True,
+    )
+}
+
+if not DATABASES['default']:
+    DATABASES['default'] = {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
     }
-}
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
@@ -126,25 +129,18 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+# WhiteNoise Storage (Compressed/Cached)
+STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
-# Cloudinary Configuration (loaded from .env)
+# Cloudinary Configuration
 CLOUDINARY_STORAGE = {
     'CLOUD_NAME': os.getenv('CLOUDINARY_CLOUD_NAME'),
     'API_KEY': os.getenv('CLOUDINARY_API_KEY'),
     'API_SECRET': os.getenv('CLOUDINARY_API_SECRET'),
     'SECURE': True,
     'MEDIA_TAG': 'media',
-    'INVALID_VIDEO_ERROR_MESSAGE': 'Please upload a valid video file.',
-    'EXCLUSIVE_PATTERNS': [
-        'study_resources/',
-        'resource_thumbnails/',
-        'institution_logos/',
-        'institution_banners/',
-        'profile_pictures/',
-    ]
 }
 
-# Use Cloudinary for media file storage
 DEFAULT_FILE_STORAGE = 'cloudinary_storage.storage.MediaCloudinaryStorage'
 
 # Custom user model
@@ -154,7 +150,7 @@ AUTH_USER_MODEL = 'trends.User'
 CRISPY_ALLOWED_TEMPLATE_PACKS = 'tailwind'
 CRISPY_TEMPLATE_PACK = 'tailwind'
 
-# Redis / Channels
+# Redis / Channels - Connected to Railway Redis
 REDIS_URL = os.getenv('REDIS_URL', 'redis://localhost:6379')
 REDIS_EXAM_ATTEMPTS_PREFIX = 'exam_attempt:'
 REDIS_GRADING_QUEUE_KEY = 'grading_queue'
@@ -164,12 +160,11 @@ CHANNEL_LAYERS = {
     'default': {
         'BACKEND': 'channels_redis.core.RedisChannelLayer',
         'CONFIG': {
-            'hosts': [REDIS_URL],
+            "hosts": [REDIS_URL],
         },
     },
 }
 
-# Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Login/Logout URLs
@@ -177,8 +172,8 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 LOGOUT_REDIRECT_URL = 'login'
 
-# Email settings (configure for production)
+# Email settings
 EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
-# Cloudinary global variable for templates (make available in all templates)
+# Global variables for templates
 CLOUDINARY_CLOUD_NAME = os.getenv('CLOUDINARY_CLOUD_NAME')

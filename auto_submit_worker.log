@@ -1,0 +1,53 @@
+[2025-07-30 04:36:18.634518+00:00] 🚀 Starting enhanced auto-submit worker
+[2025-07-30 05:05:14.846846+00:00] 🛑 Worker stopped by user
+[2025-07-30 15:31:21.700651+00:00] 🚀 Starting enhanced auto-submit worker
+[2025-07-30 15:40:02.083478+00:00] 🔔 Found 1 due attempts
+[2025-07-30 15:40:02.092031+00:00] Processing attempt 90693a81-07fd-4567-92a4-8fa45dbc958e
+[2025-07-30 15:40:02.145292+00:00] ⏱️ Time elapsed: 63.2s
+[2025-07-30 15:40:02.145646+00:00] ⏱️ Exam duration: 60s
+[2025-07-30 15:40:02.145879+00:00] 🚀 Submitting via endpoint...
+[2025-07-30 15:40:02.147361+00:00] 🔥 ERROR: list index out of range
+[2025-07-30 15:40:02.158234+00:00] Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/xen/classroom/exams/management/commands/auto_submit_worker.py", line 64, in handle
+    f"http://{settings.ALLOWED_HOSTS[0]}:8000/exams/attempt/{attempt_id}/submit/",
+              ~~~~~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range
+
+[2025-07-30 15:40:03.168452+00:00] 🔔 Found 1 due attempts
+[2025-07-30 15:40:03.171614+00:00] Processing attempt 90693a81-07fd-4567-92a4-8fa45dbc958e
+[2025-07-30 15:40:03.201015+00:00] ⏱️ Time elapsed: 64.2s
+[2025-07-30 15:40:03.201376+00:00] ⏱️ Exam duration: 60s
+[2025-07-30 15:40:03.201611+00:00] 🚀 Submitting via endpoint...
+[2025-07-30 15:40:03.202830+00:00] 🔥 ERROR: list index out of range
+[2025-07-30 15:40:03.204905+00:00] Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/xen/classroom/exams/management/commands/auto_submit_worker.py", line 64, in handle
+    f"http://{settings.ALLOWED_HOSTS[0]}:8000/exams/attempt/{attempt_id}/submit/",
+              ~~~~~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range
+
+[2025-07-30 15:40:04.213291+00:00] 🔔 Found 1 due attempts
+[2025-07-30 15:40:04.216416+00:00] Processing attempt 90693a81-07fd-4567-92a4-8fa45dbc958e
+[2025-07-30 15:40:04.241340+00:00] ⏱️ Time elapsed: 65.3s
+[2025-07-30 15:40:04.241708+00:00] ⏱️ Exam duration: 60s
+[2025-07-30 15:40:04.241945+00:00] 🚀 Submitting via endpoint...
+[2025-07-30 15:40:04.242995+00:00] 🔥 ERROR: list index out of range
+[2025-07-30 15:40:04.244943+00:00] Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/xen/classroom/exams/management/commands/auto_submit_worker.py", line 64, in handle
+    f"http://{settings.ALLOWED_HOSTS[0]}:8000/exams/attempt/{attempt_id}/submit/",
+              ~~~~~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range
+
+[2025-07-30 15:40:05.250872+00:00] 🔔 Found 1 due attempts
+[2025-07-30 15:40:05.252471+00:00] Processing attempt 90693a81-07fd-4567-92a4-8fa45dbc958e
+[2025-07-30 15:40:05.272508+00:00] ⏱️ Time elapsed: 66.3s
+[2025-07-30 15:40:05.273002+00:00] ⏱️ Exam duration: 60s
+[2025-07-30 15:40:05.273440+00:00] 🚀 Submitting via endpoint...
+[2025-07-30 15:40:05.274953+00:00] 🔥 ERROR: list index out of range
+[2025-07-30 15:40:05.277607+00:00] Traceback (most recent call last):
+  File "/data/data/com.termux/files/home/xen/classroom/exams/management/commands/auto_submit_worker.py", line 64, in handle
+    f"http://{settings.ALLOWED_HOSTS[0]}:8000/exams/attempt/{attempt_id}/submit/",
+              ~~~~~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range
+
+[2025-08-17 06:01:26.077980+00:00] 🚀 Starting enhanced auto-submit worker
+[2025-08-17 06:35:06.411242+00:00] 🛑 Worker stopped by user

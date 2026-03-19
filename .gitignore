@@ -1,52 +1,20 @@
 # Django
 *.pyc
 __pycache__/
-*.sqlite3
 db.sqlite3
-*.log
-
-# Environment
 .env
-.env.local
-.env.production
-.env.*.local
+media/
+staticfiles/
+static/
 
-# Static files at build time
-/staticfiles/
+# AI Models & Data (Railway will download these during build)
+sentence_transformers/
+nltk_data/
 
-# Media files
-/media/
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Docker
-docker-compose.yml
-.dockerignore
-
-# Koyeb
-koyeb-secrets.json
-
-# Python
+# Environments
 venv/
 env/
-ENV/
-venv.bak/
-env.bak/
+.venv/
 
-# Coverage
-.coverage
-htmlcov/
-
-# Pytest
-.pytest_cache/
-
-# pyenv
-.python-version
+# OS files
+.DS_Store
