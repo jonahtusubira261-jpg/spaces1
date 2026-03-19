@@ -25,7 +25,7 @@ urlpatterns = [
     path('attempt/<uuid:pk>/start/', views.ExamAttemptStartView.as_view(), name='exam_attempt_start'),
     path('attempt/<uuid:pk>/', views.ExamInterfaceView.as_view(), name='exam_interface'),
     path('attempt/<uuid:pk>/submit/', views.ExamSubmitView.as_view(), name='exam_submit'),
-    
+    path('sets/<uuid:pk>/delete/', views.ExamSetDeleteView.as_view(), name='exam_set_delete'),
     # Student Views
     path('my-records/', views.StudentDashboardView.as_view(), name='student_dashboard'),
     path('record/<uuid:pk>/', views.StudentRecordView.as_view(), name='student_record'),

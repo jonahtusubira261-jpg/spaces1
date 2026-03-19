@@ -1,4 +1,3 @@
-<!-- templates/exams/text_question_form.html -->
 {% extends "base.html" %}
 {% load static %}
 
@@ -8,397 +7,400 @@
 
 {% block content %}
 <div class="max-w-4xl mx-auto px-4 py-8">
-    <!-- Header -->
-    <div class="mb-8">
-        <h1 class="text-3xl font-bold">
-            {% if question %}Update Text Question{% else %}Add New Text Question{% endif %}
-        </h1>
-        <div class="mt-2 p-4 bg-blue-50 rounded-lg">
-            <p><strong>Exam Set:</strong> {{ exam_set.title }}</p>
-            <p><strong>Section:</strong> {{ section.letter }}: {{ section.name }}</p>
-        </div>
+    <!-- Breadcrumb -->
+    <div class="mb-6">
+        <a href="{% url 'exams:manage_sections' exam_set.id %}" class="inline-flex items-center text-sm text-blue-600 hover:text-blue-800 transition">
+            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+            </svg>
+            Back to Section Management
+        </a>
     </div>
 
-    <!-- Form Card -->
-    <div class="bg-white rounded-2xl shadow-sm border p-6">
-        <form method="post" id="text-question-form">
-            {% csrf_token %}
+    <!-- Main Form Card -->
+    <div class="bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden">
+        <!-- Header -->
+        <div class="bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-6">
+            <h1 class="text-2xl font-bold text-white">
+                {% if question %}✏️ Edit Text Question{% else %}➕ Add New Text Question{% endif %}
+            </h1>
+            <div class="flex items-center gap-2 mt-2 text-blue-100">
+                <span class="bg-white/20 px-3 py-1 rounded-full text-sm">{{ exam_set.title }}</span>
+                <span class="text-sm">•</span>
+                <span class="bg-white/20 px-3 py-1 rounded-full text-sm">Section {{ section.letter }}: {{ section.name }}</span>
+            </div>
+        </div>
 
+        <!-- Form -->
+        <form method="post" class="p-8 space-y-6">
+            {% csrf_token %}
+            
             <!-- Question Text -->
-            <div class="mb-6">
-                <label class="block text-sm font-medium mb-2">Question Text *</label>
-                <textarea name="text" rows="4" class="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-blue-500"
-                          placeholder="Enter your question here...">{{ form.text.value|default:'' }}</textarea>
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-2">
+                    📝 Question <span class="text-red-500">*</span>
+                </label>
+                <textarea 
+                    name="text" 
+                    id="question-text"
+                    rows="4"
+                    class="w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition text-lg"
+                    placeholder="e.g., List four major causes of World War II...">{{ form.text.value|default:'' }}</textarea>
+                {% if form.text.errors %}
+                <p class="mt-1 text-sm text-red-600">{{ form.text.errors.0 }}</p>
+                {% endif %}
+                <div class="flex justify-end mt-1">
+                    <span class="text-xs text-slate-400" id="questionCharCount">0 characters</span>
+                </div>
             </div>
 
-            <!-- Basic Info -->
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-                <div>
-                    <label class="block text-sm font-medium mb-2">Points *</label>
-                    <input type="number" name="points" value="{{ form.points.value|default:'1' }}" 
-                           class="w-full px-4 py-3 border rounded-xl" min="1">
+            <!-- Scoring Settings -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="bg-blue-50 rounded-xl p-4 border-2 border-blue-100">
+                    <label class="block text-sm font-semibold text-blue-800 mb-2">
+                        🎯 Answers Required
+                    </label>
+                    <input 
+                        type="number" 
+                        name="answers_required" 
+                        id="answersRequired"
+                        value="{{ form.answers_required.value|default:'4' }}" 
+                        min="1"
+                        class="w-full px-4 py-3 border-2 border-blue-200 rounded-lg text-center font-bold text-lg focus:border-blue-500">
+                    <p class="text-xs text-blue-600 mt-2">How many answers student must give</p>
+                    {% if form.answers_required.errors %}
+                    <p class="mt-1 text-sm text-red-600">{{ form.answers_required.errors.0 }}</p>
+                    {% endif %}
                 </div>
+
+                <div class="bg-purple-50 rounded-xl p-4 border-2 border-purple-100">
+                    <label class="block text-sm font-semibold text-purple-800 mb-2">
+                        💰 Points Per Answer
+                    </label>
+                    <input 
+                        type="number" 
+                        name="points_per_answer" 
+                        id="pointsPerAnswer"
+                        value="{{ form.points_per_answer.value|default:'2' }}" 
+                        min="1"
+                        class="w-full px-4 py-3 border-2 border-purple-200 rounded-lg text-center font-bold text-lg focus:border-purple-500">
+                    <p class="text-xs text-purple-600 mt-2">Points for each correct answer</p>
+                    {% if form.points_per_answer.errors %}
+                    <p class="mt-1 text-sm text-red-600">{{ form.points_per_answer.errors.0 }}</p>
+                    {% endif %}
+                </div>
+
+                <div class="bg-green-50 rounded-xl p-4 border-2 border-green-100">
+                    <label class="block text-sm font-semibold text-green-800 mb-2">
+                        📊 Total Points
+                    </label>
+                    <input 
+                        type="number" 
+                        name="points" 
+                        id="totalPoints"
+                        value="{{ form.points.value|default:'8' }}" 
+                        class="w-full px-4 py-3 border-2 border-green-200 rounded-lg text-center font-bold text-lg bg-white" 
+                        readonly>
+                    <p class="text-xs text-green-600 mt-2">Auto-calculated</p>
+                </div>
+            </div>
+
+            <!-- EXPECTED ANSWERS SECTION - MCQ Style Answer Bank -->
+            <div class="border-2 border-amber-300 rounded-xl p-6 bg-amber-50">
+                <div class="flex items-center gap-3 mb-4">
+                    <span class="bg-amber-600 text-white px-4 py-1.5 rounded-full text-sm font-bold shadow-md">🔒 TEACHER ONLY</span>
+                    <h2 class="text-lg font-bold text-amber-800">Expected Correct Answers Bank</h2>
+                </div>
+                
+                <div class="bg-amber-100 border-l-4 border-amber-600 p-4 mb-4 rounded-r-lg">
+                    <p class="text-sm text-amber-800 font-medium flex items-center">
+                        <svg class="w-5 h-5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+                        </svg>
+                        These answers will NOT be visible to students. They are for grading only.
+                    </p>
+                </div>
+
+                <!-- Hidden field to store answers as JSON -->
+                <input type="hidden" name="expected_answers" id="id_expected_answers" value='{{ form.expected_answers.value|default:"[]" }}'>
+
+                <!-- Answers List Container -->
+                <div id="answers-container" class="space-y-3 mb-4 max-h-80 overflow-y-auto pr-2">
+                    <!-- Answers will be dynamically added here -->
+                </div>
+                
+                <!-- Add Answer Form -->
+                <div class="flex gap-2 mb-4">
+                    <input type="text" 
+                           id="new-answer-input"
+                           class="flex-1 px-4 py-3 border-2 border-amber-300 rounded-xl focus:border-amber-500 focus:ring-2 focus:ring-amber-200"
+                           placeholder="Enter a possible correct answer..."
+                           onkeypress="if(event.key==='Enter'){ event.preventDefault(); addAnswer(); }">
+                    <button type="button" 
+                            onclick="addAnswer()"
+                            class="px-6 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 transition font-semibold">
+                        Add Answer
+                    </button>
+                </div>
+                
+                <!-- Action Buttons -->
+                <div class="flex flex-wrap gap-2 items-center">
+                    <button type="button" 
+                            onclick="removeLastAnswer()"
+                            class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition text-sm"
+                            id="removeLastBtn">
+                        Remove Last
+                    </button>
+                    <button type="button" 
+                            onclick="clearAllAnswers()"
+                            class="px-4 py-2 bg-slate-600 text-white rounded-lg hover:bg-slate-700 transition text-sm">
+                        Clear All
+                    </button>
+                    
+                    <!-- Quick Add Examples -->
+                    <div class="flex gap-2 ml-auto">
+                        <button type="button" onclick="addExampleAnswers()" class="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition text-sm">
+                            Load Examples
+                        </button>
+                    </div>
+                    
+                    <span class="text-sm font-medium text-amber-700 bg-amber-100 px-3 py-2 rounded-lg" id="answerCount">
+                        0 answers
+                    </span>
+                </div>
+                
+                {% if form.expected_answers.errors %}
+                <p class="mt-2 text-sm text-red-600">{{ form.expected_answers.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Additional Settings -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                    <label class="block text-sm font-medium mb-2">Order *</label>
+                    <label class="block text-sm font-medium text-slate-700 mb-2">Order</label>
                     <input type="number" name="order" value="{{ form.order.value|default:'1' }}" 
                            class="w-full px-4 py-3 border rounded-xl" min="1">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium mb-2">Part</label>
-                    <input type="text" name="part" value="{{ form.part.value|default:'' }}" 
-                           class="w-full px-4 py-3 border rounded-xl" maxlength="5" placeholder="a, b, c">
+                    <label class="block text-sm font-medium text-slate-700 mb-2">Section Order</label>
+                    <input type="number" name="section_order" value="{{ form.section_order.value|default:'1' }}" 
+                           class="w-full px-4 py-3 border rounded-xl" min="1">
+                    {% if form.section_order.errors %}
+                    <p class="mt-1 text-sm text-red-600">{{ form.section_order.errors.0 }}</p>
+                    {% endif %}
                 </div>
                 <div>
-                    <label class="block text-sm font-medium mb-2">Difficulty</label>
+                    <label class="block text-sm font-medium text-slate-700 mb-2">Part (Optional)</label>
+                    <input type="text" name="part" value="{{ form.part.value|default:'' }}" 
+                           class="w-full px-4 py-3 border rounded-xl" maxlength="5" placeholder="e.g., a, b, c">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-2">Difficulty</label>
                     <select name="difficulty" class="w-full px-4 py-3 border rounded-xl">
                         <option value="EASY" {% if form.difficulty.value == 'EASY' %}selected{% endif %}>Easy</option>
                         <option value="MEDIUM" {% if form.difficulty.value == 'MEDIUM' or not form.difficulty.value %}selected{% endif %}>Medium</option>
                         <option value="HARD" {% if form.difficulty.value == 'HARD' %}selected{% endif %}>Hard</option>
                     </select>
                 </div>
-            </div>
-
-            <!-- Grading Type Selection -->
-            <div class="mb-6">
-                <label class="block text-sm font-medium mb-2">Grading Type *</label>
-                <select name="grading_type" id="grading_type" class="w-full px-4 py-3 border rounded-xl">
-                    <option value="SINGLE" {% if form.grading_type.value == 'SINGLE' or not form.grading_type.value %}selected{% endif %}>
-                        Single Correct Answer
-                    </option>
-                    <option value="MULTIPLE" {% if form.grading_type.value == 'MULTIPLE' %}selected{% endif %}>
-                        Multiple Acceptable Answers
-                    </option>
-                    <option value="KEY_POINTS" {% if form.grading_type.value == 'KEY_POINTS' %}selected{% endif %}>
-                        Key Points / Rubric
-                    </option>
-                    <option value="COMBINATION" {% if form.grading_type.value == 'COMBINATION' %}selected{% endif %}>
-                        Combination of Items
-                    </option>
-                </select>
-                <p class="text-sm text-gray-500 mt-1">
-                    Select how this question should be graded
-                </p>
-            </div>
-
-            <!-- SINGLE Type Field -->
-            <div id="single-field" class="grading-field mb-6" style="display: none;">
-                <label class="block text-sm font-medium mb-2">Reference Answer</label>
-                <textarea name="reference_answer" rows="4" 
-                          class="w-full px-4 py-3 border rounded-xl font-mono"
-                          placeholder="Enter the model answer...">{{ form.reference_answer.value|default:'' }}</textarea>
-                <p class="text-sm text-gray-500 mt-1">
-                    The model answer that student answers will be compared against
-                </p>
-            </div>
-
-            <!-- MULTIPLE Type Field -->
-            <div id="multiple-field" class="grading-field mb-6" style="display: none;">
-                <label class="block text-sm font-medium mb-2">Acceptable Answers</label>
-                <div id="acceptable-answers-container">
-                    <!-- Answers will be added here dynamically -->
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-2">Max Length</label>
+                    <input type="number" name="max_length" value="{{ form.max_length.value|default:'1000' }}" 
+                           class="w-full px-4 py-3 border rounded-xl" min="1">
                 </div>
-                <button type="button" id="add-answer-btn" class="mt-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
-                    + Add Another Answer
-                </button>
-                <p class="text-sm text-gray-500 mt-2">
-                    Add all acceptable variations of the answer. Student answers will be compared against each.
-                </p>
-                <textarea name="acceptable_answers" id="acceptable_answers_json" style="display: none;">{{ form.acceptable_answers.value|default:'[]' }}</textarea>
-            </div>
-
-            <!-- KEY POINTS Type Fields -->
-            <div id="keypoints-field" class="grading-field mb-6" style="display: none;">
-                <label class="block text-sm font-medium mb-3">Key Points (Rubric)</label>
-                <div id="key-points-container">
-                    <!-- Key points will be added here dynamically -->
-                </div>
-                <button type="button" id="add-keypoint-btn" class="mt-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
-                    + Add Key Point
-                </button>
-                
-                <div class="mt-4">
-                    <label class="block text-sm font-medium mb-2">Minimum Points to Pass</label>
-                    <input type="number" name="minimum_points_to_pass" id="minimum_points" 
-                           value="{{ form.minimum_points_to_pass.value|default:'0' }}"
-                           class="w-48 px-4 py-3 border rounded-xl" min="0">
-                </div>
-                <p class="text-sm text-gray-500 mt-2">
-                    Students need at least this many points to be considered correct
-                </p>
-                <textarea name="key_points" id="key_points_json" style="display: none;">{{ form.key_points.value|default:'[]' }}</textarea>
-            </div>
-
-            <!-- COMBINATION Type Fields -->
-            <div id="combination-field" class="grading-field mb-6" style="display: none;">
-                <label class="block text-sm font-medium mb-3">Required Items</label>
-                <div id="required-items-container">
-                    <!-- Items will be added here dynamically -->
-                </div>
-                <button type="button" id="add-item-btn" class="mt-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
-                    + Add Required Item
-                </button>
-                
-                <div class="grid grid-cols-2 gap-4 mt-4">
-                    <div>
-                        <label class="block text-sm font-medium mb-2">Points per Item</label>
-                        <input type="number" name="points_per_item" id="points_per_item"
-                               value="{{ form.points_per_item.value|default:'1' }}"
-                               class="w-full px-4 py-3 border rounded-xl" min="1">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium mb-2">Minimum to Pass</label>
-                        <input type="number" name="minimum_points_to_pass_comb" id="minimum_points_comb"
-                               value="{{ form.minimum_points_to_pass.value|default:'0' }}"
-                               class="w-full px-4 py-3 border rounded-xl" min="0">
-                    </div>
-                </div>
-                <p class="text-sm text-gray-500 mt-2">
-                    Order doesn't matter. Students get points for each item they mention.
-                </p>
-                <textarea name="required_items" id="required_items_json" style="display: none;">{{ form.required_items.value|default:'[]' }}</textarea>
-            </div>
-
-            <!-- Character Limit -->
-            <div class="mb-6">
-                <label class="block text-sm font-medium mb-2">Maximum Length (characters)</label>
-                <input type="number" name="max_length" value="{{ form.max_length.value|default:'500' }}" 
-                       class="w-48 px-4 py-3 border rounded-xl" min="10" max="5000">
             </div>
 
             <!-- Form Actions -->
-            <div class="flex justify-end gap-3 pt-4">
-                <a href="{% url 'exams:manage_sections' exam_set.id %}"
-                   class="px-6 py-3 bg-gray-500 text-white rounded-xl hover:bg-gray-600">
+            <div class="flex gap-4 pt-6 border-t">
+                <a href="{% url 'exams:manage_sections' exam_set.id %}" 
+                   class="flex-1 px-6 py-3 border-2 border-slate-300 rounded-xl text-slate-700 font-semibold text-center hover:bg-slate-50 transition">
                     Cancel
                 </a>
-                <button type="submit"
-                        class="px-6 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700">
-                    {% if question %}Update{% else %}Create{% endif %} Question
+                <button type="submit" 
+                        class="flex-1 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-indigo-700 transition transform hover:scale-105 shadow-lg">
+                    {% if question %}Update Question{% else %}Create Question{% endif %}
                 </button>
             </div>
         </form>
     </div>
-
-    <!-- Preview Section -->
-    <div class="mt-8 bg-white rounded-2xl shadow-sm border p-6">
-        <h2 class="text-lg font-semibold mb-4">Student Preview</h2>
-        <div class="bg-slate-50 rounded-xl p-6">
-            <div class="mb-4">
-                <span class="text-xs font-medium text-slate-500">QUESTION</span>
-                <div class="mt-1 text-slate-800" id="preview-question">
-                    {{ form.text.value|default:'Your question will appear here...' }}
-                </div>
-            </div>
-            
-            <!-- Student answer area preview -->
-            <div class="mb-3">
-                <label class="block text-sm font-medium mb-2">Your Answer</label>
-                <textarea rows="4" 
-                          class="w-full px-4 py-3 border rounded-xl bg-white"
-                          placeholder="Students will type their answer here..."
-                          disabled></textarea>
-            </div>
-            
-            <!-- Grading info preview -->
-            <div class="mt-4 p-3 bg-blue-50 rounded-lg" id="grading-preview">
-                <span class="text-sm font-medium text-blue-800" id="grading-type-label">Single Correct Answer</span>
-                <p class="text-xs text-blue-600 mt-1" id="grading-desc">Student answers will be compared against one reference answer.</p>
-            </div>
-        </div>
-    </div>
 </div>
 
 <script>
-    // Initialize data from form
-    let acceptableAnswers = [];
-    let keyPoints = [];
-    let requiredItems = [];
+// DOM Elements
+const answersRequired = document.getElementById('answersRequired');
+const pointsPerAnswer = document.getElementById('pointsPerAnswer');
+const totalPoints = document.getElementById('totalPoints');
+const questionText = document.getElementById('question-text');
+const answerInput = document.getElementById('new-answer-input');
+const answersContainer = document.getElementById('answers-container');
+const answerCount = document.getElementById('answerCount');
+const idExpectedAnswers = document.getElementById('id_expected_answers');
+const removeLastBtn = document.getElementById('removeLastBtn');
 
+// State
+let answers = [];
+
+// Load existing answers
+function loadAnswers() {
     try {
-        acceptableAnswers = JSON.parse(document.getElementById('acceptable_answers_json')?.value || '[]');
-    } catch(e) { acceptableAnswers = []; }
+        if (idExpectedAnswers && idExpectedAnswers.value) {
+            const parsed = JSON.parse(idExpectedAnswers.value);
+            if (Array.isArray(parsed)) {
+                answers = parsed;
+            } else {
+                answers = [];
+            }
+        }
+    } catch (e) {
+        console.log('Error parsing answers:', e);
+        answers = [];
+    }
+    renderAnswers();
+}
 
-    try {
-        keyPoints = JSON.parse(document.getElementById('key_points_json')?.value || '[]');
-    } catch(e) { keyPoints = []; }
-
-    try {
-        requiredItems = JSON.parse(document.getElementById('required_items_json')?.value || '[]');
-    } catch(e) { requiredItems = []; }
-
-    // Show/hide fields based on grading type
-    function updateGradingFields() {
-        const gradingType = document.getElementById('grading_type').value;
-        
-        // Hide all fields first
-        document.querySelectorAll('.grading-field').forEach(el => {
-            el.style.display = 'none';
+// Render answers list
+function renderAnswers() {
+    if (!answersContainer) return;
+    
+    if (answers.length === 0) {
+        answersContainer.innerHTML = '<div class="text-amber-600 text-sm italic p-4 text-center bg-amber-100/50 rounded-lg">No answers added yet. Add your first expected answer above 👆</div>';
+        if (removeLastBtn) removeLastBtn.disabled = true;
+    } else {
+        let html = '';
+        answers.forEach((answer, index) => {
+            const displayAnswer = answer.length > 60 ? answer.substring(0, 60) + '...' : answer;
+            html += `
+                <div class="flex items-center gap-2 p-3 bg-white border border-amber-200 rounded-lg hover:shadow-md transition answer-item">
+                    <span class="w-8 h-8 bg-amber-600 text-white rounded-full flex items-center justify-center font-bold flex-shrink-0">${index + 1}</span>
+                    <span class="flex-1 text-slate-700" title="${answer.replace(/"/g, '&quot;')}">${escapeHtml(displayAnswer)}</span>
+                    <button type="button" onclick="removeAnswer(${index})" class="text-slate-400 hover:text-red-600 transition p-1" title="Remove this answer">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                        </svg>
+                    </button>
+                </div>
+            `;
         });
-        
-        // Update preview
-        const previewLabel = document.getElementById('grading-type-label');
-        const previewDesc = document.getElementById('grading-desc');
-        
-        // Show relevant field and update preview
-        if (gradingType === 'SINGLE') {
-            document.getElementById('single-field').style.display = 'block';
-            previewLabel.textContent = 'Single Correct Answer';
-            previewDesc.textContent = 'Student answers will be compared against one reference answer.';
-        } else if (gradingType === 'MULTIPLE') {
-            document.getElementById('multiple-field').style.display = 'block';
-            renderAcceptableAnswers();
-            previewLabel.textContent = 'Multiple Acceptable Answers';
-            previewDesc.textContent = 'Student answers will be checked against multiple acceptable variations.';
-        } else if (gradingType === 'KEY_POINTS') {
-            document.getElementById('keypoints-field').style.display = 'block';
-            renderKeyPoints();
-            previewLabel.textContent = 'Key Points / Rubric';
-            previewDesc.textContent = 'Students earn points for each key point they mention.';
-        } else if (gradingType === 'COMBINATION') {
-            document.getElementById('combination-field').style.display = 'block';
-            renderRequiredItems();
-            previewLabel.textContent = 'Combination of Items';
-            previewDesc.textContent = 'Students get points for each required item, regardless of order.';
+        answersContainer.innerHTML = html;
+        if (removeLastBtn) removeLastBtn.disabled = false;
+    }
+    
+    // Update count
+    answerCount.textContent = answers.length + ' answer' + (answers.length !== 1 ? 's' : '');
+    
+    // Update hidden field
+    idExpectedAnswers.value = JSON.stringify(answers);
+    
+    // Update total points
+    updateTotalPoints();
+}
+
+// Add new answer
+function addAnswer() {
+    const answerText = answerInput.value.trim();
+    
+    if (!answerText) {
+        alert('Please enter an answer');
+        return;
+    }
+    
+    answers.push(answerText);
+    answerInput.value = '';
+    renderAnswers();
+    answerInput.focus();
+}
+
+// Remove specific answer
+function removeAnswer(index) {
+    if (confirm('Remove this answer?')) {
+        answers.splice(index, 1);
+        renderAnswers();
+    }
+}
+
+// Remove last answer
+function removeLastAnswer() {
+    if (answers.length > 0) {
+        if (confirm('Remove the last answer?')) {
+            answers.pop();
+            renderAnswers();
         }
     }
+}
 
-    // Render MULTIPLE type answers
-    function renderAcceptableAnswers() {
-        const container = document.getElementById('acceptable-answers-container');
-        container.innerHTML = '';
-        
-        acceptableAnswers.forEach((answer, index) => {
-            const div = document.createElement('div');
-            div.className = 'flex gap-2 mb-2';
-            div.innerHTML = `
-                <input type="text" value="${answer}" 
-                       class="flex-1 px-4 py-2 border rounded-lg" 
-                       placeholder="Acceptable answer ${index + 1}"
-                       onchange="updateAnswer(${index}, this.value)">
-                <button type="button" onclick="removeAnswer(${index})" 
-                        class="px-3 py-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200">
-                    ✕
-                </button>
-            `;
-            container.appendChild(div);
-        });
+// Clear all answers
+function clearAllAnswers() {
+    if (answers.length > 0) {
+        if (confirm('Clear all answers?')) {
+            answers = [];
+            renderAnswers();
+        }
     }
+}
 
-    // Render KEY POINTS
-    function renderKeyPoints() {
-        const container = document.getElementById('key-points-container');
-        container.innerHTML = '';
-        
-        keyPoints.forEach((point, index) => {
-            const div = document.createElement('div');
-            div.className = 'flex gap-2 mb-2';
-            div.innerHTML = `
-                <input type="text" value="${point.point || ''}" 
-                       class="flex-1 px-4 py-2 border rounded-lg" 
-                       placeholder="Key point description"
-                       onchange="updateKeyPoint(${index}, 'point', this.value)">
-                <input type="number" value="${point.points || 1}" 
-                       class="w-24 px-4 py-2 border rounded-lg" 
-                       placeholder="Points"
-                       min="1"
-                       onchange="updateKeyPoint(${index}, 'points', this.value)">
-                <button type="button" onclick="removeKeyPoint(${index})" 
-                        class="px-3 py-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200">
-                    ✕
-                </button>
-            `;
-            container.appendChild(div);
-        });
+// Add example answers
+function addExampleAnswers() {
+    const examples = [
+        "Treaty of Versailles was too harsh on Germany",
+        "Rise of Adolf Hitler and Nazi Party",
+        "Appeasement policy by Britain and France",
+        "Failure of League of Nations",
+        "German invasion of Poland",
+        "Soviet-Nazi Non-Aggression Pact",
+        "Militarism in Japan and Germany",
+        "Great Depression causing instability"
+    ];
+    
+    if (confirm('Load example answers? This will replace your current answers.')) {
+        answers = examples;
+        renderAnswers();
     }
+}
 
-    // Render COMBINATION items
-    function renderRequiredItems() {
-        const container = document.getElementById('required-items-container');
-        container.innerHTML = '';
-        
-        requiredItems.forEach((item, index) => {
-            const div = document.createElement('div');
-            div.className = 'flex gap-2 mb-2';
-            div.innerHTML = `
-                <input type="text" value="${item}" 
-                       class="flex-1 px-4 py-2 border rounded-lg" 
-                       placeholder="Required item ${index + 1}"
-                       onchange="updateItem(${index}, this.value)">
-                <button type="button" onclick="removeItem(${index})" 
-                        class="px-3 py-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200">
-                    ✕
-                </button>
-            `;
-            container.appendChild(div);
-        });
+// Update total points calculation
+function updateTotalPoints() {
+    const required = parseInt(answersRequired.value) || 1;
+    const perAnswer = parseInt(pointsPerAnswer.value) || 1;
+    totalPoints.value = required * perAnswer;
+}
+
+// Update question character count
+function updateQuestionCharCount() {
+    const charCount = document.getElementById('questionCharCount');
+    if (questionText && charCount) {
+        charCount.textContent = questionText.value.length + ' characters';
     }
+}
 
-    // Event listeners for adding items
-    document.getElementById('add-answer-btn')?.addEventListener('click', () => {
-        acceptableAnswers.push('');
-        renderAcceptableAnswers();
-        updateJsonField();
+// Helper function to escape HTML
+function escapeHtml(unsafe) {
+    if (!unsafe) return '';
+    return unsafe
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
+
+// Event listeners
+if (answersRequired) answersRequired.addEventListener('input', updateTotalPoints);
+if (pointsPerAnswer) pointsPerAnswer.addEventListener('input', updateTotalPoints);
+if (questionText) questionText.addEventListener('input', updateQuestionCharCount);
+
+// Allow Enter key to add
+if (answerInput) {
+    answerInput.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            addAnswer();
+        }
     });
+}
 
-    document.getElementById('add-keypoint-btn')?.addEventListener('click', () => {
-        keyPoints.push({point: '', points: 1});
-        renderKeyPoints();
-        updateJsonField();
-    });
-
-    document.getElementById('add-item-btn')?.addEventListener('click', () => {
-        requiredItems.push('');
-        renderRequiredItems();
-        updateJsonField();
-    });
-
-    // Update functions
-    window.updateAnswer = (index, value) => {
-        acceptableAnswers[index] = value;
-        updateJsonField();
-    };
-
-    window.updateKeyPoint = (index, field, value) => {
-        keyPoints[index][field] = field === 'points' ? parseInt(value) || 1 : value;
-        updateJsonField();
-    };
-
-    window.updateItem = (index, value) => {
-        requiredItems[index] = value;
-        updateJsonField();
-    };
-
-    window.removeAnswer = (index) => {
-        acceptableAnswers.splice(index, 1);
-        renderAcceptableAnswers();
-        updateJsonField();
-    };
-
-    window.removeKeyPoint = (index) => {
-        keyPoints.splice(index, 1);
-        renderKeyPoints();
-        updateJsonField();
-    };
-
-    window.removeItem = (index) => {
-        requiredItems.splice(index, 1);
-        renderRequiredItems();
-        updateJsonField();
-    };
-
-    function updateJsonField() {
-        document.getElementById('acceptable_answers_json').value = JSON.stringify(acceptableAnswers);
-        document.getElementById('key_points_json').value = JSON.stringify(keyPoints);
-        document.getElementById('required_items_json').value = JSON.stringify(requiredItems);
-    }
-
-    // Live preview of question
-    document.querySelector('textarea[name="text"]').addEventListener('input', function(e) {
-        document.getElementById('preview-question').textContent = e.target.value || 'Your question will appear here...';
-    });
-
-    // Initialize
-    document.getElementById('grading_type').addEventListener('change', updateGradingFields);
-    updateGradingFields();
+// Initialize on load
+window.addEventListener('load', function() {
+    loadAnswers();
+    updateQuestionCharCount();
+});
 </script>
 {% endblock %}

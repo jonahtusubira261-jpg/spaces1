@@ -2,7 +2,7 @@
 
 """
 Complete offline semantic grading service using all-MiniLM-L6-v2
-No internet connections attempted - 100% offline mode
+With LAZY LOADING - model only loads when first needed
 """
 
 import os
@@ -10,6 +10,7 @@ import sys
 import re
 import json
 import warnings
+from functools import lru_cache
 
 # ============================================
 # FORCE COMPLETE OFFLINE MODE - MUST BE FIRST!
@@ -32,11 +33,8 @@ os.environ['NLTK_DATA'] = os.path.join(
 warnings.filterwarnings("ignore", message=".*offline mode.*")
 warnings.filterwarnings("ignore", message=".*unauthenticated requests.*")
 
-# Fix Windows console encoding
-if sys.platform == 'win32':
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='ignore')
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='ignore')
+# DO NOT reassign sys.stdout - it causes issues with ASGI servers
+# Just use normal print statements
 
 # ============================================
 # Now import everything
@@ -56,24 +54,40 @@ NLTK_DATA_DIR = os.path.join(BASE_DIR, 'nltk_data')
 if NLTK_DATA_DIR not in nltk.data.path:
     nltk.data.path.append(NLTK_DATA_DIR)
 
-# Verify NLTK data exists locally
-required_nltk = ['tokenizers/punkt', 'taggers/averaged_perceptron_tagger']
-for resource in required_nltk:
-    try:
-        nltk.data.find(resource)
-    except LookupError:
-        print(f"Warning: NLTK resource {resource} not found locally.")
-        print(f"Please run download_models.py first.")
+# Verify NLTK data exists locally (but don't block startup)
+try:
+    nltk.data.find('tokenizers/punkt')
+    nltk.data.find('taggers/averaged_perceptron_tagger')
+    NLTK_AVAILABLE = True
+except LookupError:
+    NLTK_AVAILABLE = False
+    print("⚠️ NLTK data not found locally. Run download_models.py first.")
 
 class UniversalSemanticGrader:
     """
     Semantic grader that works completely offline
-    Uses locally cached all-MiniLM-L6-v2 model
+    Uses LAZY LOADING - model only loads when first needed
     """
     
     def __init__(self, similarity_threshold=0.70, grammar_penalty=0.4):
         self.similarity_threshold = similarity_threshold
         self.grammar_penalty = grammar_penalty
+        self._model = None  # Model starts as None - NOT LOADED YET!
+        self._model_loading_attempted = False
+        
+    @property
+    def model(self):
+        """Lazy load the model only when first accessed"""
+        if self._model is None and not self._model_loading_attempted:
+            self._load_model()
+        return self._model
+    
+    def _load_model(self):
+        """Actually load the model (called on first use)"""
+        self._model_loading_attempted = True
+        print("\n" + "="*50)
+        print("🔧 FIRST USE: Loading AI model (this happens only once)")
+        print("="*50)
         
         # Try different possible model locations
         model_name = 'all-MiniLM-L6-v2'
@@ -81,43 +95,47 @@ class UniversalSemanticGrader:
             os.path.join(MODELS_DIR, f'models--sentence-transformers--{model_name.replace("-", "--")}'),
             os.path.join(MODELS_DIR, model_name),
             os.path.join(MODELS_DIR, 'sentence-transformers', model_name),
+            os.path.join(MODELS_DIR, 'models--sentence-transformers--all-MiniLM-L6-v2'),
         ]
-        
-        self.model = None
         
         # Attempt to load model from local cache only
         for model_path in possible_paths:
             if os.path.exists(model_path):
                 try:
                     print(f"Found model at: {model_path}")
-                    self.model = SentenceTransformer(
+                    self._model = SentenceTransformer(
                         model_path,
                         cache_folder=MODELS_DIR,
                         local_files_only=True  # Critical: prevents online access
                     )
-                    print("✓ Semantic grader initialized (all-MiniLM-L6-v2) - OFFLINE MODE")
+                    print("✅ Semantic model loaded successfully - OFFLINE MODE")
                     break
                 except Exception as e:
                     print(f"Failed to load from {model_path}: {e}")
                     continue
         
         # If model not found, try loading by name (should use cache)
-        if self.model is None:
+        if self._model is None:
             try:
                 print("Attempting to load by model name (using cache)...")
-                self.model = SentenceTransformer(
+                self._model = SentenceTransformer(
                     model_name,
                     cache_folder=MODELS_DIR,
                     local_files_only=True
                 )
-                print("✓ Semantic grader initialized (all-MiniLM-L6-v2) - OFFLINE MODE")
+                print("✅ Semantic model loaded successfully - OFFLINE MODE")
             except Exception as e:
-                print(f"✗ Failed to load model: {e}")
-                print("  Running in fallback mode - using basic text matching only")
-                self.model = None
+                print(f"❌ Failed to load model: {e}")
+                print("   Running in fallback mode - using basic text matching only")
+                self._model = None
+        
+        print("="*50 + "\n")
 
     def _check_general_grammar(self, text):
         """Basic grammar checking using local NLTK"""
+        if not NLTK_AVAILABLE:
+            return []  # Skip grammar checks if NLTK not available
+            
         issues = []
         if not text or not text.strip():
             return ["Empty answer"]
@@ -168,11 +186,12 @@ class UniversalSemanticGrader:
 
     def _get_similarity(self, text1, text2):
         """Get semantic similarity between two texts"""
-        if self.model:
+        if self.model:  # This triggers lazy loading if needed
             try:
                 embeddings = self.model.encode([text1, text2])
                 return float(util.cos_sim(embeddings[0], embeddings[1])[0][0])
-            except Exception:
+            except Exception as e:
+                print(f"Model inference error: {e}, using fallback")
                 return self._simple_text_similarity(text1, text2)
         else:
             return self._simple_text_similarity(text1, text2)
@@ -187,16 +206,19 @@ class UniversalSemanticGrader:
             return True
         
         # Word overlap check
-        key_words = set(word_tokenize(key_clean))
-        student_words = set(word_tokenize(student_clean))
-        
-        if len(key_words) > 0:
-            overlap = len(key_words.intersection(student_words))
-            if overlap / len(key_words) >= 0.7:
-                return True
+        try:
+            key_words = set(word_tokenize(key_clean))
+            student_words = set(word_tokenize(student_clean))
+            
+            if len(key_words) > 0:
+                overlap = len(key_words.intersection(student_words))
+                if overlap / len(key_words) >= 0.7:
+                    return True
+        except:
+            pass  # Fall through to semantic similarity
         
         # Semantic similarity if model available
-        if self.model:
+        if self.model:  # This triggers lazy loading if needed
             try:
                 similarity = self._get_similarity(key_point, student_answer)
                 if similarity >= 0.75:
@@ -206,253 +228,116 @@ class UniversalSemanticGrader:
         
         return False
 
+    
     def grade_answer(self, question, student_answer):
-        """Main grading function"""
+        """
+        Grade text answer against expected answers bank
+        Handles multiple answers separated by '---'
+        """
         if not student_answer or not student_answer.strip():
             return {
                 'score': 0,
                 'is_correct': False,
                 'feedback': "No answer provided.",
-                'similarity': 0,
-                'needs_review': True,
+                'details': {
+                    'exact_count': 0,
+                    'partial_count': 0,
+                    'required': question.answers_required
+                }
+            }
+        
+        # Split student answer into individual answers (if multiple)
+        if '---' in student_answer:
+            student_answers = [ans.strip() for ans in student_answer.split('---') if ans.strip()]
+        else:
+            student_answers = [student_answer.strip()]
+        
+        expected_answers = question.expected_answers
+        if not expected_answers:
+            return {
+                'score': 0,
+                'is_correct': False,
+                'feedback': "No expected answers provided.",
                 'details': {}
             }
         
-        grading_type = question.grading_type
+        # Convert to lowercase for matching
+        student_lower = [ans.lower() for ans in student_answers]
+        expected_lower = [exp.lower() for exp in expected_answers]
         
-        # SINGLE ANSWER GRADING
-        if grading_type == 'SINGLE':
-            teacher_answer = question.reference_answer
-            if not teacher_answer:
-                return {
-                    'score': 0,
-                    'is_correct': False,
-                    'feedback': "No reference answer provided.",
-                    'similarity': 0,
-                    'needs_review': True,
-                    'details': {}
-                }
-            
-            # Calculate similarity
-            similarity = self._get_similarity(teacher_answer, student_answer)
-            grammar_issues = self._check_general_grammar(student_answer)
-            
-            score = round(question.points * similarity, 1)
-            is_correct = similarity >= self.similarity_threshold
-            needs_review = similarity < 0.6 or len(grammar_issues) > 0
-            
-            if is_correct and grammar_issues:
-                score = round(score * (1 - self.grammar_penalty), 1)
-                feedback = f"Correct but {grammar_issues[0].lower()}"
-            elif is_correct:
-                feedback = "Correct!"
-            else:
-                feedback = "Incorrect"
-            
-            return {
-                'score': score,
-                'is_correct': is_correct,
-                'feedback': feedback,
-                'similarity': round(similarity, 3),
-                'needs_review': needs_review,
-                'confidence': round(similarity, 2),
-                'details': {
-                    'similarity': similarity,
-                    'grammar_issues': grammar_issues
-                }
-            }
+        # Track matches
+        exact_matches = []
+        partial_matches = []
         
-        # MULTIPLE ACCEPTABLE ANSWERS
-        elif grading_type == 'MULTIPLE':
-            if not question.acceptable_answers:
-                return {
-                    'score': 0,
-                    'is_correct': False,
-                    'feedback': "No acceptable answers provided.",
-                    'similarity': 0,
-                    'needs_review': True,
-                    'details': {}
-                }
+        for student_ans in student_lower:
+            # Check for exact matches first
+            if student_ans in expected_lower:
+                exact_matches.append(student_ans)
+                continue
             
+            # Check for partial matches
+            student_words = set(student_ans.split())
+            best_match = None
             best_similarity = 0
-            best_match = ""
-            best_index = -1
             
-            for idx, acc_answer in enumerate(question.acceptable_answers):
-                similarity = self._get_similarity(acc_answer, student_answer)
-                if similarity > best_similarity:
-                    best_similarity = similarity
-                    best_match = acc_answer
-                    best_index = idx
+            for expected in expected_lower:
+                expected_words = set(expected.split())
+                if student_words and expected_words:
+                    overlap = len(student_words.intersection(expected_words))
+                    similarity = overlap / len(expected_words)
+                    if similarity >= 0.7 and similarity > best_similarity:
+                        best_similarity = similarity
+                        best_match = expected
             
-            grammar_issues = self._check_general_grammar(student_answer)
-            score = round(question.points * best_similarity, 1)
-            is_correct = best_similarity >= self.similarity_threshold
-            needs_review = best_similarity < 0.6 or len(grammar_issues) > 0
-            
-            if is_correct and grammar_issues:
-                score = round(score * (1 - self.grammar_penalty), 1)
-                feedback = f"Matches answer {best_index+1} but {grammar_issues[0].lower()}"
-            elif is_correct:
-                feedback = "Correct! Matches expected answer."
-            else:
-                feedback = "Doesn't match any acceptable answer"
-            
-            return {
-                'score': score,
-                'is_correct': is_correct,
-                'feedback': feedback,
-                'similarity': round(best_similarity, 3),
-                'needs_review': needs_review,
-                'confidence': round(best_similarity, 2),
-                'details': {
-                    'best_match': best_match[:100],
-                    'best_match_index': best_index,
-                    'similarity': best_similarity,
-                    'grammar_issues': grammar_issues
-                }
-            }
+            if best_match:
+                partial_matches.append(best_match)
         
-        # KEY POINTS GRADING
-        elif grading_type == 'KEY_POINTS':
-            if not question.key_points:
-                return {
-                    'score': 0,
-                    'is_correct': False,
-                    'feedback': "No key points defined.",
-                    'similarity': 0,
-                    'needs_review': True,
-                    'details': {}
-                }
-            
-            earned_points = 0
-            found_points = []
-            missing_points = []
-            point_details = []
-            
-            for kp in question.key_points:
-                point_text = kp.get('point', '')
-                point_value = kp.get('points', 1)
-                found = self.key_point_found(point_text, student_answer)
-                
-                point_details.append({
-                    'point': point_text,
-                    'points': point_value,
-                    'found': found
-                })
-                
-                if found:
-                    earned_points += point_value
-                    found_points.append(point_text)
-                else:
-                    missing_points.append(point_text)
-            
-            total_possible = sum(kp.get('points', 1) for kp in question.key_points)
-            percentage = (earned_points / total_possible) if total_possible > 0 else 0
-            is_correct = earned_points >= question.minimum_points_to_pass
-            needs_review = percentage < 0.7 or (is_correct and percentage < 0.9)
-            
-            if is_correct:
-                if len(missing_points) == 0:
-                    feedback = f"Excellent! You covered all {len(found_points)} key points."
-                else:
-                    feedback = f"Good! You covered {len(found_points)}/{len(question.key_points)} key points."
-            else:
-                feedback = f"Missing {len(missing_points)} key points: {', '.join(missing_points[:3])}"
-            
-            return {
-                'score': earned_points,
-                'is_correct': is_correct,
-                'feedback': feedback,
-                'similarity': round(percentage, 3),
-                'needs_review': needs_review,
-                'confidence': round(percentage, 2),
-                'details': {
-                    'earned_points': earned_points,
-                    'total_possible': total_possible,
-                    'found_points': found_points,
-                    'missing_points': missing_points,
-                    'point_details': point_details,
-                    'percentage': percentage
-                }
-            }
+        # Calculate score
+        answers_required = question.answers_required
+        points_per_answer = question.points_per_answer
         
-        # COMBINATION GRADING
-        elif grading_type == 'COMBINATION':
-            if not question.required_items:
-                return {
-                    'score': 0,
-                    'is_correct': False,
-                    'feedback': "No required items defined.",
-                    'similarity': 0,
-                    'needs_review': True,
-                    'details': {}
-                }
-            
-            earned_points = 0
-            items_found = []
-            items_missing = []
-            item_details = []
-            
-            for item in question.required_items:
-                found = self.key_point_found(item, student_answer)
-                item_details.append({
-                    'item': item,
-                    'found': found
-                })
-                if found:
-                    earned_points += question.points_per_item
-                    items_found.append(item)
-                else:
-                    items_missing.append(item)
-            
-            total_possible = len(question.required_items) * question.points_per_item
-            percentage = earned_points / total_possible if total_possible > 0 else 0
-            is_correct = earned_points >= question.minimum_points_to_pass
-            needs_review = percentage < 0.8 or (is_correct and percentage < 0.9)
-            
-            if is_correct:
-                if len(items_missing) == 0:
-                    feedback = f"Perfect! You included all {len(items_found)} required items."
-                else:
-                    feedback = f"Good! You included {len(items_found)}/{len(question.required_items)} required items."
-            else:
-                feedback = f"Missing: {', '.join(items_missing[:3])}"
-            
-            return {
-                'score': earned_points,
-                'is_correct': is_correct,
-                'feedback': feedback,
-                'similarity': round(percentage, 3),
-                'needs_review': needs_review,
-                'confidence': round(percentage, 2),
-                'details': {
-                    'earned_points': earned_points,
-                    'total_possible': total_possible,
-                    'items_found': items_found,
-                    'items_missing': items_missing,
-                    'item_details': item_details,
-                    'percentage': percentage
-                }
-            }
+        exact_count = len(exact_matches)
+        partial_count = len(partial_matches)
+        total_found = exact_count + partial_count
         
-        # UNKNOWN GRADING TYPE
+        earned_points = min(total_found, answers_required) * points_per_answer
+        max_points = answers_required * points_per_answer
+        
+        is_correct = total_found >= answers_required
+        
+        # Generate feedback
+        if is_correct:
+            if exact_count >= answers_required:
+                feedback = f"Excellent! You provided {exact_count} correct answers."
+            else:
+                feedback = f"Good! You provided {exact_count} exact matches and {partial_count} partial matches (needed {answers_required})."
+        else:
+            feedback = f"You provided {exact_count} exact matches and {partial_count} partial matches, but {answers_required} were required."
+        
         return {
-            'score': 0,
-            'is_correct': False,
-            'feedback': f"Unknown grading type: {grading_type}",
-            'similarity': 0,
-            'needs_review': True,
-            'details': {}
+            'score': earned_points,
+            'max_points': max_points,
+            'is_correct': is_correct,
+            'feedback': feedback,
+            'details': {
+                'exact_count': exact_count,
+                'partial_count': partial_count,
+                'total_found': total_found,
+                'required': answers_required,
+                'exact_matches': exact_matches,
+                'partial_matches': partial_matches
+            }
         }
 
 
+
 # ============================================
-# Initialize the global grading service
+# Initialize the global grading service (LAZY LOADING)
 # ============================================
 
 print("\n" + "="*50)
-print("INITIALIZING SEMANTIC GRADER (OFFLINE MODE)")
+print("📝 SEMANTIC GRADER SERVICE INITIALIZED")
+print("⚡ Model will load on FIRST USE only")
 print("="*50)
 
 grading_service = UniversalSemanticGrader(
@@ -460,4 +345,5 @@ grading_service = UniversalSemanticGrader(
     grammar_penalty=0.4
 )
 
+print("✅ Grader service ready (model NOT loaded yet)")
 print("="*50 + "\n")

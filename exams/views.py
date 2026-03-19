@@ -21,6 +21,7 @@ from trends.models import User
 from .constants import QUESTION_TYPE_MCQ, QUESTION_TYPE_TEXT
 from .services.grading_service import grading_service
 from django.contrib.auth.decorators import login_required
+from datetime import timedelta
 
 
 # ==================== EXAM SET VIEWS ====================
@@ -327,35 +328,32 @@ def delete_question(request, question_id):
 
 # ==================== EXAM ATTEMPT VIEWS ====================
 
+# exams/views.py - Update ExamAttemptStartView
+
 class ExamAttemptStartView(LoginRequiredMixin, View):
     def get(self, request, pk):
         exam_set = get_object_or_404(ExamSet, pk=pk)
-        
-        # Check if this user already has a first attempt record
         has_record = ExamRecord.objects.filter(
             user=request.user,
             exam_set=exam_set
         ).exists()
-        
         is_first_attempt = not has_record
-        
-        # Premium check only for first attempts
+
         if is_first_attempt and exam_set.set_type == 'PREMIUM' and request.user.credits < exam_set.credits_required:
             messages.warning(request, "You don't have enough credits to take this exam")
             return redirect('exams:exam_set_detail', pk=pk)
-        
-        # Create attempt
+
+        # REMOVED ip_address and user_agent - they don't exist in your model
         attempt = ExamAttempt.objects.create(
             user=request.user,
             exam_set=exam_set,
             is_first_attempt=is_first_attempt,
             status='IN_PROGRESS',
-            start_time=timezone.now(),
-            ip_address=request.META.get('REMOTE_ADDR'),
-            user_agent=request.META.get('HTTP_USER_AGENT', '')
+            start_time=timezone.now()
+            # REMOVED: ip_address=request.META.get('REMOTE_ADDR'),
+            # REMOVED: user_agent=request.META.get('HTTP_USER_AGENT', '')
         )
-        
-        # Set up Redis state
+
         redis_data = {
             'user_id': str(request.user.id),
             'exam_set_id': str(exam_set.id),
@@ -364,12 +362,11 @@ class ExamAttemptStartView(LoginRequiredMixin, View):
             'is_first_attempt': str(is_first_attempt),
             'current_question': ''
         }
-        
-        # Get first question
+
         first_question = Question.objects.filter(exam_set=exam_set).order_by('section__order', 'section_order', 'part').first()
         if first_question:
             redis_data['current_question'] = str(first_question.id)
-        
+
         if is_first_attempt:
             redis_service.cache_attempt_state(
                 str(attempt.id),
@@ -388,7 +385,7 @@ class ExamAttemptStartView(LoginRequiredMixin, View):
                 7 * 24 * 60 * 60
             )
             messages.info(request, "Practice mode - no permanent record will be created.")
-        
+
         return redirect('exams:exam_interface', pk=attempt.id)
 
 
@@ -585,95 +582,95 @@ class ExamInterfaceView(LoginRequiredMixin, View):
 # exams/views.py
 from .services.grading_service import grading_service  # Import your grader
 
-# exams/views.py
+# exams/views.py - Complete ExamSubmitView
 
-# exams/views.py
+# exams/views.py - Updated ExamSubmitView with silent auto-submit
 
 class ExamSubmitView(LoginRequiredMixin, View):
-    """
-    Handle exam submission with auto-grading for text answers using semantic AI
-    Supports hybrid grading types: SINGLE, MULTIPLE, KEY_POINTS, COMBINATION
-    """
-    
     def get(self, request, pk):
-        """Show submission confirmation page"""
+        """Show submission confirmation page (only for manual submission)"""
         attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
         
-        # Don't allow if already submitted
+        # Check if this is an auto-submit (from timer)
+        is_auto_submit = request.GET.get('auto', '0') == '1'
+        
+        # For auto-submit, bypass confirmation page and submit immediately
+        if is_auto_submit:
+            return self.submit_exam(request, attempt, is_auto_submit=True)
+        
         if attempt.status != 'IN_PROGRESS':
-            if attempt.is_first_attempt and not attempt.results_released:
-                return redirect('exams:student_pending_view', pk=attempt.id)
+            messages.warning(request, "This exam has already been submitted.")
             return redirect('exams:student_dashboard')
         
-        # Get stats for confirmation page
-        answered_count = attempt.answers.count()
+        # Get question counts
         total_questions = attempt.exam_set.questions.count()
+        answered_count = attempt.answers.count()
         unanswered_count = total_questions - answered_count
-        
-        # Calculate time spent
-        time_spent = int((timezone.now() - attempt.start_time).total_seconds() / 60)
         
         context = {
             'attempt': attempt,
-            'is_first_attempt': attempt.is_first_attempt,
+            'total_questions': total_questions,
             'answered_count': answered_count,
             'unanswered_count': unanswered_count,
-            'total_questions': total_questions,
-            'time_spent': time_spent,
+            'is_first_attempt': attempt.is_first_attempt,
         }
         
         return render(request, 'exams/exam_submit.html', context)
     
     def post(self, request, pk):
-        """Process exam submission with auto-grading"""
+        """Handle manual submission from form"""
         attempt = get_object_or_404(ExamAttempt, pk=pk, user=request.user)
         
-        # Don't allow if already submitted
+        # Check if this is an auto-submit (from timer POST)
+        is_auto_submit = request.POST.get('auto', '0') == '1'
+        
+        return self.submit_exam(request, attempt, is_auto_submit)
+    
+    def submit_exam(self, request, attempt, is_auto_submit=False):
+        """Core submission logic - shared by GET and POST"""
+        
         if attempt.status != 'IN_PROGRESS':
+            if is_auto_submit:
+                # Silent redirect for auto-submit
+                return redirect('exams:student_dashboard')
             messages.warning(request, "This exam has already been submitted.")
             return redirect('exams:student_dashboard')
         
-        print(f"\n{'='*60}")
-        print(f"📝 PROCESSING EXAM SUBMISSION: Attempt {attempt.id}")
-        print(f"   Student: {attempt.user.username}")
-        print(f"   Exam: {attempt.exam_set.title}")
-        print(f"   Type: {'First Attempt' if attempt.is_first_attempt else 'Practice'}")
-        print(f"{'='*60}")
+        # Log based on submission type
+        if is_auto_submit:
+            print(f"\n{'='*60}")
+            print(f"🤖 AUTO-SUBMIT TRIGGERED: Attempt {attempt.id}")
+            print(f" Student: {attempt.user.username}")
+            print(f" Exam: {attempt.exam_set.title}")
+            print(f"{'='*60}")
+        else:
+            print(f"\n{'='*60}")
+            print(f"📝 MANUAL SUBMISSION: Attempt {attempt.id}")
+            print(f" Student: {attempt.user.username}")
+            print(f" Exam: {attempt.exam_set.title}")
+            print(f"{'='*60}")
         
-        # ============================================================
-        # STEP 1: Auto-grade MCQ answers (simple exact matching)
-        # ============================================================
+        # Grade MCQ answers
         mcq_answers = attempt.answers.filter(
             question__question_type='MCQ'
         ).select_related('question')
         
-        print(f"\n🔍 Grading {mcq_answers.count()} MCQ answers...")
-        
         for answer in mcq_answers:
             question = answer.question
-            is_correct = (answer.mcq_answer and 
-                         answer.mcq_answer.upper() == question.correct_choice.upper())
-            
+            is_correct = (answer.mcq_answer and
+                        answer.mcq_answer.upper() == question.correct_choice.upper())
             answer.is_correct = is_correct
             answer.save()
             
-            # Create grading record
             Grading.objects.create(
                 attempt=attempt,
                 question=question,
                 is_correct=is_correct,
                 feedback="Auto-graded MCQ",
-                graded_by=None,
-                grading_source='AUTO',
-                confidence_score=1.0
+                graded_by=None
             )
-            
-            status = "✓" if is_correct else "✗"
-            print(f"   {status} Q{question.display_number}: {answer.mcq_answer} -> {is_correct}")
         
-        # ============================================================
-        # STEP 2: Auto-grade text answers using semantic AI with hybrid grading
-        # ============================================================
+        # Grade text answers
         text_answers = attempt.answers.filter(
             question__question_type='TEXT',
             text_answer__isnull=False
@@ -681,113 +678,61 @@ class ExamSubmitView(LoginRequiredMixin, View):
             text_answer__exact=''
         ).select_related('question')
         
-        print(f"\n🤖 Grading {text_answers.count()} text answers with Semantic AI...")
-        print(f"   Using hybrid grading types: SINGLE, MULTIPLE, KEY_POINTS, COMBINATION")
+        text_count = text_answers.count()
         
         for answer in text_answers:
             question = answer.question
-            
-            # Grade using the semantic grader with hybrid support
             result = grading_service.grade_answer(
                 question=question,
                 student_answer=answer.text_answer
             )
             
-            # Save the result
             answer.is_correct = result['is_correct']
-            answer.confidence_score = result.get('confidence', result.get('similarity', 0.5))
-            answer.needs_review = result.get('needs_review', False)
             answer.save()
             
-            # Create grading record with metadata
-            grading = Grading.objects.create(
+            Grading.objects.create(
                 attempt=attempt,
                 question=question,
                 is_correct=result['is_correct'],
                 feedback=result['feedback'],
-                graded_by=None,
-                grading_source='AUTO',
-                confidence_score=result.get('confidence', result.get('similarity', 0.5))
+                graded_by=None
             )
-            
-            # Add metadata to grading if you have a JSONField
-            if hasattr(grading, 'metadata'):
-                grading.metadata = result.get('details', {})
-                grading.save()
-            
-            # Print detailed result
-            status = "✓" if result['is_correct'] else "✗"
-            print(f"\n   {status} Q{question.display_number} ({question.get_grading_type_display()})")
-            print(f"      Score: {result['score']}/{question.points}")
-            print(f"      Feedback: {result['feedback']}")
-            print(f"      Similarity: {result.get('similarity', 0):.2%}")
-            
-            # Print details based on grading type
-            details = result.get('details', {})
-            if question.grading_type == 'KEY_POINTS':
-                found = details.get('found_points', [])
-                missing = details.get('missing_points', [])
-                print(f"      Found: {len(found)} key points")
-                if missing:
-                    print(f"      Missing: {', '.join(missing[:3])}")
-            elif question.grading_type == 'COMBINATION':
-                found = details.get('items_found', [])
-                missing = details.get('items_missing', [])
-                print(f"      Found: {len(found)}/{len(question.required_items)} items")
         
-        # ============================================================
-        # STEP 3: Update attempt status based on results
-        # ============================================================
+        # Update attempt
         attempt.end_time = timezone.now()
         
-        # Check if there are any text questions
-        text_questions_exist = attempt.exam_set.questions.filter(
-            question_type='TEXT'
-        ).exists()
+        # Calculate totals
+        total_points = attempt.exam_set.questions.aggregate(
+            total=models.Sum('points')
+        )['total'] or 0
         
-        # Check if any answers need teacher review (low confidence)
-        needs_review = attempt.answers.filter(needs_review=True).exists()
+        earned_points = attempt.answers.filter(
+            is_correct=True
+        ).aggregate(
+            total=models.Sum('question__points')
+        )['total'] or 0
         
+        score_percentage = (earned_points / total_points * 100) if total_points > 0 else 0
+        
+        # Handle first attempt
         if attempt.is_first_attempt:
-            # FIRST ATTEMPT LOGIC
-            if text_questions_exist or needs_review:
-                # Needs teacher review
+            if text_count > 0:
+                # Has text questions - needs review
                 attempt.status = 'SUBMITTED'
                 attempt.results_released = False
                 
-                # Calculate how many need review
-                review_count = attempt.answers.filter(needs_review=True).count()
-                
-                if review_count > 0:
+                # ONLY show message for manual submission
+                if not is_auto_submit:
                     messages.success(
                         request,
-                        f"✅ Exam submitted! {review_count} answer(s) need teacher review. "
-                        f"You'll be notified when results are ready."
+                        f"✅ Exam submitted! {text_count} text answer(s) need teacher review."
                     )
-                else:
-                    messages.success(
-                        request,
-                        f"✅ Exam submitted! Your text answers have been auto-graded and "
-                        f"are pending teacher review."
-                    )
+                print(f"📝 Text answers need review: {text_count}")
             else:
-                # All answers high confidence, can auto-release
+                # No text questions - auto-grade complete
                 attempt.status = 'GRADED'
                 attempt.results_released = True
                 attempt.released_at = timezone.now()
-                
-                # Calculate final score
-                total_points = attempt.exam_set.questions.aggregate(
-                    total=models.Sum('points')
-                )['total'] or 0
-                
-                earned_points = attempt.answers.filter(
-                    is_correct=True
-                ).aggregate(
-                    total=models.Sum('question__points')
-                )['total'] or 0
-                
-                score_percentage = (earned_points / total_points * 100) if total_points > 0 else 0
                 
                 # Create permanent record
                 record = ExamRecord.objects.create(
@@ -802,13 +747,11 @@ class ExamSubmitView(LoginRequiredMixin, View):
                     duration_minutes=int((attempt.end_time - attempt.start_time).total_seconds() / 60),
                 )
                 
-                # Link attempt to record
                 attempt.record = record
                 
-                # Create immutable answer records
+                # Create record answers
                 for idx, answer in enumerate(attempt.answers.order_by('question__section__order', 'question__section_order'), 1):
                     grading = Grading.objects.filter(attempt=attempt, question=answer.question).first()
-                    
                     ExamRecordAnswer.objects.create(
                         record=record,
                         question_text=answer.question.text,
@@ -822,50 +765,42 @@ class ExamSubmitView(LoginRequiredMixin, View):
                         order=idx
                     )
                 
-                messages.success(
-                    request,
-                    f"✅ Exam completed! Your score: {score_percentage:.1f}%"
-                )
-                
-                print(f"\n🎉 FIRST ATTEMPT AUTO-RELEASED: Score {score_percentage:.1f}%")
+                # ONLY show message for manual submission
+                if not is_auto_submit:
+                    messages.success(
+                        request,
+                        f"✅ Exam completed! Your score: {score_percentage:.1f}%"
+                    )
+                print(f"🎉 Auto-released: Score {score_percentage:.1f}%")
         else:
-            # PRACTICE ATTEMPT LOGIC
+            # Practice attempt
             attempt.status = 'SUBMITTED'
-            messages.info(
-                request,
-                "Practice attempt completed. No permanent record was created."
-            )
-            print(f"\n🎯 PRACTICE ATTEMPT COMPLETED")
+            if not is_auto_submit:
+                messages.info(request, "Practice attempt completed. No permanent record was created.")
         
         attempt.save()
         
-        # ============================================================
-        # STEP 4: Clean up Redis
-        # ============================================================
+        # Clean up Redis
         redis_service.delete_attempt_state(str(attempt.id))
         if attempt.is_first_attempt:
             redis_service.clear_auto_submit(str(attempt.id))
         
-        # ============================================================
-        # STEP 5: Print summary
-        # ============================================================
-        print(f"\n{'='*60}")
-        print(f"📊 SUBMISSION SUMMARY")
-        print(f"   Status: {attempt.get_status_display()}")
-        print(f"   Results Released: {attempt.results_released}")
-        if attempt.is_first_attempt and attempt.results_released:
-            print(f"   Final Score: {attempt.final_score:.1f}%")
-        elif attempt.is_first_attempt and not attempt.results_released:
-            print(f"   Needs Review: Yes")
-            review_count = attempt.answers.filter(needs_review=True).count()
-            print(f"   Answers needing review: {review_count}")
+        # Print summary
+        print(f"\n📊 Submission Summary:")
+        print(f" Status: {attempt.get_status_display()}")
+        print(f" Results Released: {attempt.results_released}")
         print(f"{'='*60}\n")
         
-        # Redirect based on attempt type and status
-        if attempt.is_first_attempt and not attempt.results_released:
-            return redirect('exams:student_pending_view', pk=attempt.id)
-        else:
+        # Handle redirect
+        if is_auto_submit:
+            # For auto-submit, always go to dashboard without any message
             return redirect('exams:student_dashboard')
+        else:
+            # Manual submission - follow normal flow
+            if attempt.is_first_attempt and not attempt.results_released:
+                return redirect('exams:student_pending_view', pk=attempt.id)
+            else:
+                return redirect('exams:student_dashboard')
 
 # ==================== STUDENT VIEWS ====================
 
@@ -977,6 +912,8 @@ class StudentRecordView(LoginRequiredMixin, DetailView):
 
 # ==================== SETTER VIEWS ====================
 
+# exams/views.py - Fix SetterDashboardView
+
 class SetterDashboardView(LoginRequiredMixin, View):
     template_name = 'exams/setter_dashboard.html'
     
@@ -985,13 +922,14 @@ class SetterDashboardView(LoginRequiredMixin, View):
             messages.error(request, "Access denied. Setters only.")
             return redirect('dashboard')
         
+        # Get all attempts - REMOVED 'record' from select_related
         all_attempts = ExamAttempt.objects.filter(
             exam_set__creator=request.user
         ).select_related(
-            'user', 'exam_set', 'record', 'released_by'
+            'user', 'exam_set', 'released_by'  # Removed 'record' from here
         ).order_by('-end_time')
         
-        # Statistics
+        # Calculate stats
         stats = {
             'total_attempts': all_attempts.count(),
             'first_attempts': all_attempts.filter(is_first_attempt=True).count(),
@@ -1007,7 +945,7 @@ class SetterDashboardView(LoginRequiredMixin, View):
             results_released=False
         ).count()
         
-        # Filtering
+        # Apply filters
         status_filter = request.GET.get('status', 'all')
         if status_filter == 'submitted':
             attempts = all_attempts.filter(status='SUBMITTED')
@@ -1289,16 +1227,64 @@ def add_text_question(request, set_id):
 
 # ==================== GRADING VIEWS ====================
 
-class GradingDashboardView(LoginRequiredMixin, ListView):
-    model = ExamAttempt
+# exams/views.py - Update GradingDashboardView
+
+class GradingDashboardView(LoginRequiredMixin, View):
     template_name = 'exams/grading_dashboard.html'
-    context_object_name = 'pending_attempts'
     
-    def get_queryset(self):
-        return ExamAttempt.objects.filter(
-            status='GRADING_PENDING',
-            exam_set__creator=self.request.user
+    def get(self, request):
+        # Only setters and staff can access
+        if request.user.profile.role != 'setter' and not request.user.is_staff:
+            messages.error(request, "Access denied. Setters only.")
+            return redirect('dashboard')
+        
+        # Get pending attempts (submitted with text answers)
+        pending_attempts = ExamAttempt.objects.filter(
+            exam_set__creator=request.user,
+            status='SUBMITTED',
+            results_released=False
+        ).select_related(
+            'user', 'exam_set'
         ).order_by('-end_time')
+        
+        # Get counts
+        pending_count = pending_attempts.count()
+        total_attempts = ExamAttempt.objects.filter(
+            exam_set__creator=request.user
+        ).count()
+        
+        # Get text questions count
+        text_questions_count = Question.objects.filter(
+            exam_set__creator=request.user,
+            question_type='TEXT'
+        ).count()
+        
+        # Get recently graded (last 7 days)
+        week_ago = timezone.now() - timedelta(days=7)
+        recent_graded = ExamAttempt.objects.filter(
+            exam_set__creator=request.user,
+            status='GRADED',
+            released_at__gte=week_ago
+        ).select_related('user', 'exam_set').order_by('-released_at')[:5]
+        
+        # Get graded today count
+        today_start = timezone.now().replace(hour=0, minute=0, second=0)
+        graded_today = ExamAttempt.objects.filter(
+            exam_set__creator=request.user,
+            status='GRADED',
+            released_at__gte=today_start
+        ).count()
+        
+        context = {
+            'pending_attempts': pending_attempts,
+            'pending_count': pending_count,
+            'total_attempts': total_attempts,
+            'text_questions_count': text_questions_count,
+            'recent_graded': recent_graded,
+            'graded_today': graded_today,
+        }
+        
+        return render(request, self.template_name, context)
 
 
 class GradingInterfaceView(LoginRequiredMixin, View):
@@ -1483,3 +1469,21 @@ def debug_questions(request, set_id):
         })
     
     return JsonResponse(data)
+
+# exams/views.py - Add this class
+
+from django.views.generic import DeleteView
+from django.urls import reverse_lazy
+
+class ExamSetDeleteView(LoginRequiredMixin, DeleteView):
+    model = ExamSet
+    template_name = 'exams/exam_set_confirm_delete.html'
+    success_url = reverse_lazy('exams:exam_set_list')
+    
+    def get_queryset(self):
+        # Only allow creator to delete
+        return ExamSet.objects.filter(creator=self.request.user)
+    
+    def delete(self, request, *args, **kwargs):
+        messages.success(request, "Exam set deleted successfully.")
+        return super().delete(request, *args, **kwargs)

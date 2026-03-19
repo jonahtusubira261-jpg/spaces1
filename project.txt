@@ -407,6 +407,81 @@ class Command(BaseCommand):
 help = 'Processes auto-submission of timed-out exam attempts'
 def _log_to_file(self, message):
 
+=== exams/management/commands/download_ai_models.py ===
+import os
+from django.core.management.base import BaseCommand
+from django.conf import settings
+from sentence_transformers import SentenceTransformer
+import nltk
+class Command(BaseCommand):
+help = 'Download AI models for offline use'
+def handle(self, *args, **options):
+self.stdout.write("📥 Downloading AI models for offline use...")
+model_name = 'all-MiniLM-L6-v2'
+model_cache_dir = os.path.join(settings.BASE_DIR, 'sentence_transformers')
+os.makedirs(model_cache_dir, exist_ok=True)
+os.environ['SENTENCE_TRANSFORMERS_HOME'] = model_cache_dir
+self.stdout.write(f"Downloading {model_name}...")
+model = SentenceTransformer(model_name, cache_folder=model_cache_dir)
+self.stdout.write(self.style.SUCCESS(f"✅ Model saved to {model_cache_dir}"))
+nltk_data_dir = os.path.join(settings.BASE_DIR, 'nltk_data')
+os.makedirs(nltk_data_dir, exist_ok=True)
+if nltk_data_dir not in nltk.data.path:
+nltk.data.path.append(nltk_data_dir)
+resources = ['punkt', 'averaged_perceptron_tagger']
+for resource in resources:
+self.stdout.write(f"Downloading NLTK {resource}...")
+nltk.download(resource, download_dir=nltk_data_dir, quiet=False)
+self.stdout.write(self.style.SUCCESS(f"✅ NLTK data saved to {nltk_data_dir}"))
+self.stdout.write(self.style.SUCCESS("\n🎉 All models downloaded successfully!"))
+self.stdout.write("The app will now run completely offline.")
+
+=== exams/management/commands/download_models.py ===
+import os
+import sys
+import ssl
+import nltk
+from sentence_transformers import SentenceTransformer
+if sys.platform == 'win32':
+import io
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='ignore')
+sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='ignore')
+current_dir = os.path.dirname(os.path.abspath(__file__))
+print(f"Current directory: {current_dir}")
+models_dir = os.path.join(current_dir, 'sentence_transformers')
+nltk_dir = os.path.join(current_dir, 'nltk_data')
+os.makedirs(models_dir, exist_ok=True)
+os.makedirs(nltk_dir, exist_ok=True)
+print(f"Models will be saved to: {models_dir}")
+print(f"NLTK data will be saved to: {nltk_dir}")
+print("-" * 50)
+print("Downloading all-MiniLM-L6-v2 model...")
+print("(This may take a few minutes, model size ~80MB)")
+try:
+os.environ['SENTENCE_TRANSFORMERS_HOME'] = models_dir
+model = SentenceTransformer('all-MiniLM-L6-v2', cache_folder=models_dir)
+print("✓ Model downloaded successfully!")
+except Exception as e:
+print(f"✗ Error downloading model: {e}")
+print("-" * 50)
+print("Downloading NLTK data...")
+if nltk_dir not in nltk.data.path:
+nltk.data.path.append(nltk_dir)
+resources = ['punkt', 'averaged_perceptron_tagger']
+for resource in resources:
+print(f"Downloading {resource}...")
+try:
+nltk.download(resource, download_dir=nltk_dir, quiet=False)
+print(f"✓ {resource} downloaded")
+except Exception as e:
+print(f"✗ Error downloading {resource}: {e}")
+print("-" * 50)
+print("All downloads complete!")
+print(f"\nModel location: {models_dir}")
+print(f"NLTK location: {nltk_dir}")
+print("\nTo use these models in your Django app,")
+print("make sure these folders are in your project root.")
+
 === exams/management/commands/emoji_reference.py ===
 EMOJI = {
 'SUCCESS': '✅',
@@ -530,61 +605,95 @@ This is like a certificate - once created, it's permanent.
 Individual answers for the exam record (immutable)
 
 === exams/services/grading_service.py ===
+import os
+import sys
 import re
+import json
+import warnings
+os.environ['HF_HUB_OFFLINE'] = '1'
+os.environ['TRANSFORMERS_OFFLINE'] = '1'
+os.environ['HF_DATASETS_OFFLINE'] = '1'
+os.environ['SENTENCE_TRANSFORMERS_HOME'] = os.path.join(
+os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+'sentence_transformers'
+)
+os.environ['NLTK_DATA'] = os.path.join(
+os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+'nltk_data'
+)
+warnings.filterwarnings("ignore", message=".*offline mode.*")
+warnings.filterwarnings("ignore", message=".*unauthenticated requests.*")
+if sys.platform == 'win32':
+import io
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='ignore')
+sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='ignore')
 import nltk
-import ssl
-from sentence_transformers import SentenceTransformer, util
 from nltk.tokenize import word_tokenize
+from sentence_transformers import SentenceTransformer, util
 import numpy as np
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+MODELS_DIR = os.path.join(BASE_DIR, 'sentence_transformers')
+NLTK_DATA_DIR = os.path.join(BASE_DIR, 'nltk_data')
+if NLTK_DATA_DIR not in nltk.data.path:
+nltk.data.path.append(NLTK_DATA_DIR)
+required_nltk = ['tokenizers/punkt', 'taggers/averaged_perceptron_tagger']
+for resource in required_nltk:
 try:
-_create_unverified_https_context = ssl._create_unverified_context
-except AttributeError:
-pass
-else:
-ssl._create_default_https_context = _create_unverified_https_context
-def ensure_nltk_data():
-resources = ['punkt', 'averaged_perceptron_tagger']
-for resource in resources:
-try:
-if resource == 'punkt':
-nltk.data.find('tokenizers/punkt')
-else:
-nltk.data.find(f'taggers/{resource}')
+nltk.data.find(resource)
 except LookupError:
-nltk.download(resource, quiet=True)
-ensure_nltk_data()
+print(f"Warning: NLTK resource {resource} not found locally.")
+print(f"Please run download_models.py first.")
 class UniversalSemanticGrader:
 def __init__(self, similarity_threshold=0.70, grammar_penalty=0.4):
-self.model = SentenceTransformer('paraphrase-MiniLM-L3-v2')
 self.similarity_threshold = similarity_threshold
 self.grammar_penalty = grammar_penalty
-print("✅ Semantic grader initialized (paraphrase-MiniLM-L3-v2)")
-def _check_general_grammar(self, text):
-issues = []
-if not text:
-return ["Empty"]
-if text[0].isalpha() and not text[0].isupper():
-issues.append("Sentence must start with a capital letter.")
-if text[-1] not in ['.', '!', '?'] and len(text) > 20:
-issues.append("Missing closing punctuation.")
+model_name = 'all-MiniLM-L6-v2'
+possible_paths = [
+os.path.join(MODELS_DIR, f'models--sentence-transformers--{model_name.replace("-", "--")}'),
+os.path.join(MODELS_DIR, model_name),
+os.path.join(MODELS_DIR, 'sentence-transformers', model_name),
+]
+self.model = None
+for model_path in possible_paths:
+if os.path.exists(model_path):
 try:
-tokens = word_tokenize(text)
-tagged = nltk.pos_tag(tokens)
-for i in range(len(tagged) - 1):
-word, tag = tagged[i]
-next_word, next_tag = tagged[i+1]
-if tag in ['NN', 'NNP'] or word.lower() in ['it', 'he', 'she', 'photosynthesis', 'water']:
-if next_tag in ['VB', 'VBP']:
-if next_word.lower() not in ['can', 'will', 'must', 'may', 'shall', 'could', 'would']:
-issues.append(f"Subject-verb agreement: '{word} {next_word}'")
-if len(tokens) > 25 and ',' not in text and 'and' not in text:
-issues.append("Consider breaking this into shorter sentences.")
+print(f"Found model at: {model_path}")
+self.model = SentenceTransformer(
+model_path,
+cache_folder=MODELS_DIR,
+local_files_only=True
+)
+print("✓ Semantic grader initialized (all-MiniLM-L6-v2) - OFFLINE MODE")
+break
 except Exception as e:
-print(f"Grammar check warning: {e}")
-return issues
-def key_point_found(self, key_point, student_answer):
-key_clean = key_point.lower()
-student_clean = student_answer.lower()
+print(f"Failed to load from {model_path}: {e}")
+continue
+if self.model is None:
+try:
+print("Attempting to load by model name (using cache)...")
+self.model = SentenceTransformer(
+model_name,
+cache_folder=MODELS_DIR,
+local_files_only=True
+)
+print("✓ Semantic grader initialized (all-MiniLM-L6-v2) - OFFLINE MODE")
+except Exception as e:
+print(f"✗ Failed to load model: {e}")
+print(" Running in fallback mode - using basic text matching only")
+self.model = None
+def _check_general_grammar(self, text):
+if not text1 or not text2:
+return 0.0
+words1 = set(text1.lower().split())
+words2 = set(text2.lower().split())
+if not words1 or not words2:
+return 0.0
+intersection = words1.intersection(words2)
+union = words1.union(words2)
+return len(intersection) / len(union) if union else 0.0
+def _get_similarity(self, text1, text2):
+key_clean = key_point.lower().strip()
+student_clean = student_answer.lower().strip()
 if key_clean in student_clean:
 return True
 key_words = set(word_tokenize(key_clean))
@@ -593,231 +702,26 @@ if len(key_words) > 0:
 overlap = len(key_words.intersection(student_words))
 if overlap / len(key_words) >= 0.7:
 return True
+if self.model:
 try:
-embeddings = self.model.encode([key_point, student_answer])
-similarity = util.cos_sim(embeddings[0], embeddings[1]).item()
+similarity = self._get_similarity(key_point, student_answer)
 if similarity >= 0.75:
 return True
 except:
 pass
 return False
 def grade_answer(self, question, student_answer):
-if not student_answer or not student_answer.strip():
-return {
-'score': 0,
-'is_correct': False,
-'feedback': "No answer provided.",
-'similarity': 0,
-'needs_review': True,
-'details': {}
-}
-grading_type = question.grading_type
-if grading_type == 'SINGLE':
-teacher_answer = question.reference_answer
-if not teacher_answer:
-return {
-'score': 0,
-'is_correct': False,
-'feedback': "No reference answer provided.",
-'similarity': 0,
-'needs_review': True,
-'details': {}
-}
-embeddings = self.model.encode([teacher_answer, student_answer])
-similarity = util.cos_sim(embeddings[0], embeddings[1]).item()
-grammar_issues = self._check_general_grammar(student_answer)
-score = round(question.points * similarity, 1)
-is_correct = similarity >= self.similarity_threshold
-needs_review = similarity < 0.6 or len(grammar_issues) > 0
-if is_correct and grammar_issues:
-score = round(score * (1 - self.grammar_penalty), 1)
-feedback = f"Correct meaning but {grammar_issues[0].lower()}"
-elif is_correct:
-feedback = "Correct!"
-else:
-feedback = "Incorrect"
-return {
-'score': score,
-'is_correct': is_correct,
-'feedback': feedback,
-'similarity': round(similarity, 3),
-'needs_review': needs_review,
-'confidence': round(similarity, 2),
-'details': {
-'similarity': similarity,
-'grammar_issues': grammar_issues
-}
-}
-elif grading_type == 'MULTIPLE':
-if not question.acceptable_answers:
-return {
-'score': 0,
-'is_correct': False,
-'feedback': "No acceptable answers provided.",
-'similarity': 0,
-'needs_review': True,
-'details': {}
-}
-best_similarity = 0
-best_match = ""
-best_index = -1
-for idx, acc_answer in enumerate(question.acceptable_answers):
-embeddings = self.model.encode([acc_answer, student_answer])
-similarity = util.cos_sim(embeddings[0], embeddings[1]).item()
-if similarity > best_similarity:
-best_similarity = similarity
-best_match = acc_answer
-best_index = idx
-grammar_issues = self._check_general_grammar(student_answer)
-score = round(question.points * best_similarity, 1)
-is_correct = best_similarity >= self.similarity_threshold
-needs_review = best_similarity < 0.6 or len(grammar_issues) > 0
-if is_correct and grammar_issues:
-score = round(score * (1 - self.grammar_penalty), 1)
-feedback = f"Matches answer {best_index+1} but {grammar_issues[0].lower()}"
-elif is_correct:
-feedback = f"Correct! Matches expected answer."
-else:
-feedback = "Doesn't match any acceptable answer"
-return {
-'score': score,
-'is_correct': is_correct,
-'feedback': feedback,
-'similarity': round(best_similarity, 3),
-'needs_review': needs_review,
-'confidence': round(best_similarity, 2),
-'details': {
-'best_match': best_match[:100],
-'best_match_index': best_index,
-'similarity': best_similarity,
-'grammar_issues': grammar_issues
-}
-}
-elif grading_type == 'KEY_POINTS':
-if not question.key_points:
-return {
-'score': 0,
-'is_correct': False,
-'feedback': "No key points defined.",
-'similarity': 0,
-'needs_review': True,
-'details': {}
-}
-earned_points = 0
-found_points = []
-missing_points = []
-point_details = []
-for kp in question.key_points:
-point_text = kp.get('point', '')
-point_value = kp.get('points', 1)
-found = self.key_point_found(point_text, student_answer)
-point_details.append({
-'point': point_text,
-'points': point_value,
-'found': found
-})
-if found:
-earned_points += point_value
-found_points.append(point_text)
-else:
-missing_points.append(point_text)
-total_possible = sum(kp.get('points', 1) for kp in question.key_points)
-percentage = (earned_points / total_possible) if total_possible > 0 else 0
-is_correct = earned_points >= question.minimum_points_to_pass
-needs_review = percentage < 0.7 or (is_correct and percentage < 0.9)
-if is_correct:
-if len(missing_points) == 0:
-feedback = f"Excellent! You covered all {len(found_points)} key points."
-else:
-feedback = f"Good! You covered {len(found_points)}/{len(question.key_points)} key points."
-else:
-feedback = f"Missing {len(missing_points)} key points: {', '.join(missing_points[:3])}"
-return {
-'score': earned_points,
-'is_correct': is_correct,
-'feedback': feedback,
-'similarity': round(percentage, 3),
-'needs_review': needs_review,
-'confidence': round(percentage, 2),
-'details': {
-'earned_points': earned_points,
-'total_possible': total_possible,
-'found_points': found_points,
-'missing_points': missing_points,
-'point_details': point_details,
-'percentage': percentage
-}
-}
-elif grading_type == 'COMBINATION':
-if not question.required_items:
-return {
-'score': 0,
-'is_correct': False,
-'feedback': "No required items defined.",
-'similarity': 0,
-'needs_review': True,
-'details': {}
-}
-earned_points = 0
-items_found = []
-items_missing = []
-item_details = []
-for item in question.required_items:
-found = self.key_point_found(item, student_answer)
-item_details.append({
-'item': item,
-'found': found
-})
-if found:
-earned_points += question.points_per_item
-items_found.append(item)
-else:
-items_missing.append(item)
-total_possible = len(question.required_items) * question.points_per_item
-percentage = earned_points / total_possible if total_possible > 0 else 0
-is_correct = earned_points >= question.minimum_points_to_pass
-needs_review = percentage < 0.8 or (is_correct and percentage < 0.9)
-if is_correct:
-if len(items_missing) == 0:
-feedback = f"Perfect! You included all {len(items_found)} required items."
-else:
-feedback = f"Good! You included {len(items_found)}/{len(question.required_items)} required items."
-else:
-feedback = f"Missing: {', '.join(items_missing[:3])}"
-return {
-'score': earned_points,
-'is_correct': is_correct,
-'feedback': feedback,
-'similarity': round(percentage, 3),
-'needs_review': needs_review,
-'confidence': round(percentage, 2),
-'details': {
-'earned_points': earned_points,
-'total_possible': total_possible,
-'items_found': items_found,
-'items_missing': items_missing,
-'item_details': item_details,
-'percentage': percentage
-}
-}
-return {
-'score': 0,
-'is_correct': False,
-'feedback': f"Unknown grading type: {grading_type}",
-'similarity': 0,
-'needs_review': True,
-'details': {}
-}
-grading_service = UniversalSemanticGrader(
-similarity_threshold=0.70,
-grammar_penalty=0.4
-)
 
 === exams/services/redis_service.py ===
 import redis
 import time
 import logging
+import sys
 from django.conf import settings
+if sys.platform == 'win32':
+import io
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='ignore')
+sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='ignore')
 logger = logging.getLogger(__name__)
 class RedisService:
 def __init__(self):
@@ -825,6 +729,7 @@ if not hasattr(settings, 'REDIS_GRADING_QUEUE_KEY'):
 settings.REDIS_GRADING_QUEUE_KEY = 'grading_queue'
 if not hasattr(settings, 'REDIS_AUTO_SUBMIT_KEY'):
 settings.REDIS_AUTO_SUBMIT_KEY = 'auto_submit'
+self.REDIS_EXAM_ATTEMPTS_PREFIX = getattr(settings, 'REDIS_EXAM_ATTEMPTS_PREFIX', 'exam_attempt:')
 try:
 redis_url = getattr(settings, 'REDIS_URL', 'redis://localhost:6379')
 if redis_url.startswith('redis://'):
@@ -833,73 +738,62 @@ parsed = urllib.parse.urlparse(redis_url)
 host = parsed.hostname or 'localhost'
 port = parsed.port or 6379
 password = parsed.password
+db = 0
 else:
-host = 'localhost'
-port = 6379
-password = None
+host = getattr(settings, 'REDIS_HOST', 'localhost')
+port = getattr(settings, 'REDIS_PORT', 6379)
+password = getattr(settings, 'REDIS_PASSWORD', None)
+db = getattr(settings, 'REDIS_DB', 0)
 self.redis = redis.Redis(
 host=host,
 port=port,
 password=password,
-db=0,
+db=db,
 decode_responses=True,
-socket_connect_timeout=5
+socket_connect_timeout=5,
+socket_timeout=5,
+retry_on_timeout=True
 )
 self.redis.ping()
-print(f"✅ Redis connected successfully to {host}:{port}")
+print(f"Redis connected successfully to {host}:{port}")
 logger.info(f"Redis connected successfully to {host}:{port}")
 except Exception as e:
-print(f"❌ Redis connection failed: {str(e)}")
+print(f"Redis connection failed: {str(e)}")
 logger.error(f"Redis connection failed: {str(e)}")
 if settings.DEBUG:
-print("⚠️ Running in DEBUG mode - Redis features will be simulated")
+print("Running in DEBUG mode - Redis features will be simulated")
 self.redis = None
 else:
-raise e
+print("WARNING: Redis is required for production use")
+self.redis = None
 def cache_attempt_state(self, attempt_id, data, ttl=None):
 if not self.redis:
-print(f"⚠️ Redis not available - attempt state not cached for {attempt_id}")
-return
-try:
-key = f"{settings.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
-str_data = {k: str(v) for k, v in data.items()}
-self.redis.hset(key, mapping=str_data)
-if ttl:
-self.redis.expire(key, ttl)
-else:
-self.redis.expire(key, 86400)
-print(f"✅ Cached attempt state for {attempt_id}")
-except Exception as e:
-logger.error(f"Error caching attempt state: {str(e)}")
-def get_attempt_state(self, attempt_id):
-if not self.redis:
-print(f"⚠️ Redis not available - cannot get state for {attempt_id}")
+print(f"Redis not available - cannot get state for {attempt_id}")
 return {}
 try:
-key = f"{settings.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
+key = f"{self.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
 data = self.redis.hgetall(key)
-print(f"🔍 Got attempt state for {attempt_id}: {data}")
+if data:
+print(f"Retrieved attempt state for {attempt_id}")
+else:
+print(f"No attempt state found for {attempt_id}")
 return data
 except Exception as e:
 logger.error(f"Error getting attempt state: {str(e)}")
 return {}
-def delete_attempt_state(self, attempt_id):
+def update_attempt_state(self, attempt_id, updates):
 if not self.redis:
-return
+return False
 try:
-key = f"{settings.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
-self.redis.delete(key)
-print(f"🗑️ Deleted attempt state for {attempt_id}")
+key = f"{self.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
+result = self.redis.delete(key)
+if result:
+print(f"Deleted attempt state for {attempt_id}")
+return bool(result)
 except Exception as e:
 logger.error(f"Error deleting attempt state: {str(e)}")
+return False
 def add_to_grading_queue(self, attempt_id):
-if not self.redis:
-return
-try:
-self.redis.lpush(settings.REDIS_GRADING_QUEUE_KEY, attempt_id)
-except Exception as e:
-logger.error(f"Error adding to grading queue: {str(e)}")
-def get_next_grading_task(self):
 if not self.redis:
 return None
 try:
@@ -908,19 +802,6 @@ except Exception as e:
 logger.error(f"Error getting next grading task: {str(e)}")
 return None
 def schedule_auto_submit(self, attempt_id, exam_duration_minutes):
-if not self.redis:
-print(f"⚠️ Redis not available - auto-submit not scheduled for {attempt_id}")
-return
-try:
-delay_seconds = exam_duration_minutes * 60
-self.redis.zadd(
-settings.REDIS_AUTO_SUBMIT_KEY,
-{attempt_id: time.time() + delay_seconds}
-)
-print(f"⏰ Scheduled auto-submit for {attempt_id} in {exam_duration_minutes} minutes")
-except Exception as e:
-logger.error(f"Error scheduling auto-submit: {str(e)}")
-def get_due_auto_submits(self):
 if not self.redis:
 return []
 try:
@@ -931,38 +812,40 @@ settings.REDIS_AUTO_SUBMIT_KEY,
 now
 )
 if due:
-print(f"⏰ Found {len(due)} due auto-submits")
+print(f"Found {len(due)} due auto-submits")
 return due
 except Exception as e:
 logger.error(f"Error getting due auto submits: {str(e)}")
 return []
 def clear_auto_submit(self, attempt_id):
 if not self.redis:
-return
-try:
-self.redis.zrem(settings.REDIS_AUTO_SUBMIT_KEY, attempt_id)
-print(f"🗑️ Cleared auto-submit for {attempt_id}")
-except Exception as e:
-logger.error(f"Error clearing auto submit: {str(e)}")
-def get_first_attempts(self):
-if not self.redis:
 return []
 try:
-pattern = f"{settings.REDIS_EXAM_ATTEMPTS_PREFIX}*"
+pattern = f"{self.REDIS_EXAM_ATTEMPTS_PREFIX}*"
 keys = self.redis.keys(pattern)
 attempts = []
 for key in keys:
 data = self.redis.hgetall(key)
 if data.get('is_first_attempt') == 'True':
 attempts.append({
-'attempt_id': key.replace(settings.REDIS_EXAM_ATTEMPTS_PREFIX, ''),
+'attempt_id': key.replace(self.REDIS_EXAM_ATTEMPTS_PREFIX, ''),
 'data': data
 })
 return attempts
 except Exception as e:
 logger.error(f"Error getting first attempts: {str(e)}")
 return []
-redis_service = RedisService()
+def increment_browser_leaves(self, attempt_id):
+if not self.redis:
+return 0
+try:
+key = f"{self.REDIS_EXAM_ATTEMPTS_PREFIX}{attempt_id}"
+leaves = self.redis.hget(key, 'browser_leaves')
+return int(leaves) if leaves else 0
+except Exception as e:
+logger.error(f"Error getting browser leaves: {str(e)}")
+return 0
+def health_check(self):
 
 === exams/signals.py ===
 from django.db.models.signals import post_save
@@ -1034,7 +917,7 @@ path('sets/<uuid:set_id>/questions/add/', views.QuestionCreateView.as_view(), na
 path('questions/<uuid:pk>/update/', views.QuestionUpdateView.as_view(), name='update_question'),
 path('sets/<uuid:set_id>/add/mcq/', views.add_mcq_question, name='add_mcq_question'),
 path('sets/<uuid:set_id>/add/text/', views.add_text_question, name='add_text_question'),
-path('debug/questions/<uuid:set_id>/', debug_questions, name='debug_questions'),
+path('debug/questions/<uuid:set_id>/', views.debug_questions, name='debug_questions'),
 ]
 
 === exams/views.py ===

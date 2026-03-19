@@ -202,6 +202,19 @@ class Question(models.Model):
     # Metadata
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_questions')
     created_at = models.DateTimeField(auto_now_add=True, null=True)
+    expected_answers = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of all possible correct answers"
+    )
+    answers_required = models.PositiveIntegerField(
+        default=1,
+        help_text="How many answers the student must provide"
+    )
+    points_per_answer = models.PositiveIntegerField(
+        default=1,
+        help_text="Points awarded per correct answer found"
+    )
 
     class Meta:
         ordering = ['section__order', 'section_order', 'part']
@@ -456,11 +469,19 @@ class ExamRecord(models.Model):
     def __str__(self):
         return f"Record: {self.user.username} - {self.title} ({self.taken_at.date()})"
     
+    # exams/models.py - Fix ExamRecord save method
+
+
+    
     def save(self, *args, **kwargs):
-        # Generate hash for integrity
+        # Set taken_at if not set
+        if not self.taken_at:
+            self.taken_at = timezone.now()
+            
+        # Generate hash if not set
         if not self.record_hash:
             data = f"{self.user.id}{self.exam_set.id}{self.taken_at.timestamp()}{self.score_percentage}"
-            self.record_hash = hashlib.sha256(data.encode()).hexdigest()[:64]
+            self.record_hash = hashlib.sha256(data.encode()).hexdigest()[:16]
         super().save(*args, **kwargs)
 
 

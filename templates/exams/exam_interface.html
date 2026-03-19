@@ -1,4 +1,3 @@
-<!-- templates/exams/exam_interface.html -->
 {% extends "base.html" %}
 {% load static %}
 
@@ -6,467 +5,499 @@
 
 {% block extra_css %}
 <style>
-    .timer-warning { color: #dc2626; animation: pulse 1s infinite; }
-    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
-    .progress-bar { transition: width 0.3s ease; }
-    .section-tab {
-        transition: all 0.2s;
-        border: 1px solid #e5e7eb;
+    .timer-warning {
+        color: #dc2626;
+        animation: pulse 1s infinite;
     }
-    .section-tab.active {
-        background: linear-gradient(135deg, #3b82f6, #2563eb);
-        color: white;
-        border-color: #2563eb;
-    }
-    .section-tab.completed {
-        background-color: #10b981;
-        color: white;
-        border-color: #059669;
+    @keyframes pulse {
+        0% { opacity: 1; }
+        50% { opacity: 0.7; }
+        100% { opacity: 1; }
     }
     .question-nav-btn {
         transition: all 0.2s;
     }
     .question-nav-btn.active {
-        background-color: #2563eb;
+        background-color: #3b82f6;
         color: white;
-        border-color: #2563eb;
+        border-color: #3b82f6;
     }
     .question-nav-btn.answered {
         background-color: #10b981;
         color: white;
         border-color: #10b981;
     }
-    .grading-badge {
-        font-size: 0.7rem;
-        padding: 0.25rem 0.5rem;
-        border-radius: 9999px;
-        display: inline-block;
+    .progress-bar {
+        transition: width 0.3s ease;
     }
-    .grading-single { background-color: #dbeafe; color: #1e40af; }
-    .grading-multiple { background-color: #dcfce7; color: #166534; }
-    .grading-keypoints { background-color: #fff3cd; color: #856404; }
-    .grading-combination { background-color: #f3e8ff; color: #6b21a8; }
+    .answer-field {
+        transition: border-color 0.2s;
+    }
+    .answer-field:focus {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+    }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-    <!-- Header with timer and progress -->
-    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 mb-6">
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div>
-                <h1 class="text-xl font-bold text-slate-800">{{ attempt.exam_set.title }}</h1>
-                <div class="flex items-center gap-2 mt-1">
-                    <span class="text-sm text-slate-500">Total Marks: {{ total_marks }}</span>
-                    <span class="text-slate-300">•</span>
-                    <span class="text-sm text-slate-500">Questions: {{ total_questions }}</span>
-                    <span class="text-slate-300">•</span>
-                    <span class="text-sm text-slate-500">Earned: {{ earned_marks }}</span>
-                </div>
-            </div>
-            
-            <div class="flex items-center gap-6">
-                {% if attempt.is_first_attempt %}
-                    <div class="flex items-center bg-amber-50 text-amber-700 px-3 py-1 rounded-full text-xs font-semibold">
-                        <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                        First Attempt
+<div class="min-h-screen bg-slate-50">
+    <!-- Top Navigation Bar -->
+    <div class="bg-white border-b border-slate-200 sticky top-0 z-10">
+        <div class="max-w-7xl mx-auto px-4 py-3">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <h1 class="text-xl font-bold text-slate-800">{{ attempt.exam_set.title }}</h1>
+                    <div class="flex items-center gap-2 text-sm">
+                        <span class="px-3 py-1 bg-blue-100 text-blue-700 rounded-full">
+                            📊 Total: {{ total_marks }} marks
+                        </span>
+                        <span class="px-3 py-1 bg-purple-100 text-purple-700 rounded-full">
+                            ❓ {{ total_questions }} questions
+                        </span>
+                        <span class="px-3 py-1 bg-green-100 text-green-700 rounded-full">
+                            ✅ {{ answered_count }} answered
+                        </span>
                     </div>
+                </div>
+                
+                <!-- Timer - Only for first attempts -->
+                <div class="flex items-center gap-4">
+                    {% if attempt.is_first_attempt %}
                     <div class="text-right">
                         <div class="text-sm text-slate-500">Time Remaining</div>
                         <div id="timer" class="text-2xl font-mono font-bold {% if time_remaining_seconds < 300 %}timer-warning{% endif %}">
                             {{ time_remaining_display }}
                         </div>
                     </div>
-                {% else %}
-                    <div class="flex items-center bg-green-50 text-green-700 px-3 py-1 rounded-full text-xs font-semibold">
-                        <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                        Practice Mode
-                    </div>
+                    {% else %}
                     <div class="text-right">
                         <div class="text-sm text-slate-500">Time Elapsed</div>
-                        <div id="elapsed-timer" class="text-2xl font-mono font-bold text-slate-600">
+                        <div class="text-2xl font-mono font-bold text-slate-700">
                             {{ time_elapsed_display|default:"0:00" }}
                         </div>
                     </div>
-                {% endif %}
+                    {% endif %}
+                    
+                    <!-- Submit Button - Always visible -->
+                    <a href="{% url 'exams:exam_submit' pk=attempt.id %}" 
+                       class="px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 transition font-semibold">
+                        Submit Exam
+                    </a>
+                </div>
+            </div>
+            
+            <!-- Progress Bar -->
+            <div class="mt-2 h-2 bg-slate-200 rounded-full overflow-hidden">
+                <div class="h-full bg-blue-600 progress-bar" style="width: {{ progress_percent }}%;"></div>
             </div>
         </div>
-        
-        <!-- Progress bar -->
-        <div class="mt-4 h-2 bg-slate-100 rounded-full overflow-hidden">
-            <div class="h-full bg-blue-600 progress-bar" style="width: {{ progress_percent }}%;"></div>
-        </div>
     </div>
 
-    <!-- Section Tabs -->
-    <div class="flex flex-wrap gap-2 mb-6">
-        {% for section in sections %}
-        <button onclick="goToFirstQuestionInSection('{{ section.id }}')" 
-                class="section-tab px-4 py-2 rounded-lg text-sm font-medium transition
-                       {% if section.id == current_section.id %}active{% endif %}
-                       {% if section.completed_count == section.question_count %}completed{% endif %}">
-            Section {{ section.letter }}: {{ section.name }}
-            <span class="ml-2 text-xs opacity-75">({{ section.completed_count }}/{{ section.question_count }})</span>
-        </button>
-        {% endfor %}
-    </div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        <!-- Main question area -->
-        <div class="lg:col-span-3">
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
-                <!-- Section Header -->
-                <div class="mb-6 pb-4 border-b border-slate-100">
-                    <div class="flex justify-between items-start">
+    <div class="max-w-7xl mx-auto px-4 py-6">
+        <div class="flex gap-6">
+            <!-- Sidebar - Section Navigation -->
+            <div class="w-64 flex-shrink-0">
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sticky top-24">
+                    <h3 class="font-semibold text-slate-700 mb-3">Sections</h3>
+                    <div class="space-y-4">
+                        {% for section in sections %}
                         <div>
-                            <div class="flex items-center gap-2 mb-2">
-                                <span class="text-sm font-medium text-blue-600">
-                                    Section {{ current_section.letter }}: {{ current_section.name }}
-                                </span>
-                                {% if question.grading_type %}
-                                <span class="grading-badge 
-                                    {% if question.grading_type == 'SINGLE' %}grading-single
-                                    {% elif question.grading_type == 'MULTIPLE' %}grading-multiple
-                                    {% elif question.grading_type == 'KEY_POINTS' %}grading-keypoints
-                                    {% elif question.grading_type == 'COMBINATION' %}grading-combination
-                                    {% endif %}">
-                                    {{ question.get_grading_type_display }}
-                                </span>
-                                {% endif %}
+                            <button onclick="goToFirstQuestionInSection('{{ section.id }}')"
+                                    class="w-full text-left px-3 py-2 rounded-lg transition
+                                    {% if section.id == current_section.id %}bg-blue-50 text-blue-700 font-medium{% else %}hover:bg-slate-50{% endif %}">
+                                <div class="flex items-center justify-between">
+                                    <span>Section {{ section.letter }}: {{ section.name }}</span>
+                                    <span class="text-xs px-2 py-1 rounded-full bg-slate-100">
+                                        {{ section.completed_count }}/{{ section.question_count }}
+                                    </span>
+                                </div>
+                            </button>
+                            
+                            <!-- Question Numbers in Section -->
+                            <div class="mt-2 grid grid-cols-4 gap-1">
+                                {% for q in section.questions %}
+                                <button onclick="goToQuestion('{{ q.id }}')"
+                                        class="question-nav-btn w-8 h-8 text-sm font-medium rounded-lg border
+                                        {% if q.id == question.id %}active bg-blue-600 text-white border-blue-600
+                                        {% elif q.answered %}answered bg-green-500 text-white border-green-500
+                                        {% else %}bg-white border-slate-200 hover:border-blue-300{% endif %}"
+                                        title="{{ q.display_number }}">
+                                    {{ q.display_number }}
+                                </button>
+                                {% endfor %}
                             </div>
-                            <h2 class="text-xl font-semibold text-slate-800">
-                                Question {{ question.display_number }}
-                                {% if question.part %}
-                                <span class="text-sm font-normal text-slate-500 ml-2">(Part {{ question.part }})</span>
-                                {% endif %}
-                            </h2>
-                            {% if current_section.instructions %}
-                            <p class="text-sm text-slate-500 mt-2">{{ current_section.instructions }}</p>
-                            {% endif %}
                         </div>
-                        <div class="text-right">
-                            <span class="inline-block px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-semibold">
-                                {{ question.points }} marks
-                            </span>
-                        </div>
-                    </div>
-                    
-                    <!-- Grading info for student (optional - helps them understand expectations) -->
-                    {% if question.grading_type == 'KEY_POINTS' and question.key_points %}
-                    <div class="mt-3 p-3 bg-purple-50 rounded-lg text-sm">
-                        <span class="font-medium text-purple-800">This question is graded on key points:</span>
-                        <ul class="mt-1 list-disc list-inside text-purple-700">
-                            {% for kp in question.key_points %}
-                            <li>{{ kp.point }} ({{ kp.points }} marks)</li>
-                            {% endfor %}
-                        </ul>
-                    </div>
-                    {% elif question.grading_type == 'COMBINATION' and question.required_items %}
-                    <div class="mt-3 p-3 bg-purple-50 rounded-lg text-sm">
-                        <span class="font-medium text-purple-800">Required items (order doesn't matter):</span>
-                        <ul class="mt-1 list-disc list-inside text-purple-700">
-                            {% for item in question.required_items %}
-                            <li>{{ item }} ({{ question.points_per_item }} mark{% if question.points_per_item > 1 %}s{% endif %})</li>
-                            {% endfor %}
-                        </ul>
-                    </div>
-                    {% endif %}
-                </div>
-
-                <!-- Question Text -->
-                <div class="mb-6">
-                    <p class="text-slate-800">{{ question.text|linebreaks }}</p>
-                </div>
-
-                <form method="post" id="answer-form" action="{% url 'exams:exam_interface' pk=attempt.id %}">
-                    {% csrf_token %}
-                    <input type="hidden" name="question_id" value="{{ question.id }}">
-                    <input type="hidden" name="next_question_id" value="{{ next_question.id|default:'' }}">
-                    <input type="hidden" name="prev_question_id" value="{{ previous_question.id|default:'' }}">
-
-                    {% if question.question_type == 'MCQ' %}
-                    <!-- MCQ Answer Area -->
-                    <div class="space-y-3">
-                        {% for choice in question.choices %}
-                        <label class="flex items-center p-4 border rounded-xl cursor-pointer transition {% if form.mcq_answer.value == choice.letter %}bg-blue-50 border-blue-300{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
-                            <input type="radio" name="mcq_answer" value="{{ choice.letter }}" class="mr-3"
-                                   {% if form.mcq_answer.value == choice.letter %}checked{% endif %}>
-                            <span class="font-medium text-slate-700">{{ choice.letter }}.</span>
-                            <span class="ml-2 text-slate-600">{{ choice.text }}</span>
-                        </label>
                         {% endfor %}
                     </div>
-                    {% else %}
-                    <!-- Text Answer Area with Enhanced Features -->
-                    <div class="space-y-4">
-                        <textarea name="text_answer" 
-                                  id="text-answer"
-                                  rows="8"
-                                  class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono"
-                                  maxlength="{{ question.max_length }}"
-                                  placeholder="Type your answer here...">{{ form.text_answer.value|default:'' }}</textarea>
-                        
-                        <div class="flex flex-wrap justify-between items-center text-sm">
-                            <div class="flex items-center text-slate-500">
-                                <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-                                </svg>
-                                <span id="char-count">0</span> / {{ question.max_length }} characters
+                    
+                    <!-- Summary -->
+                    <div class="mt-6 pt-4 border-t border-slate-200">
+                        <div class="text-sm text-slate-600">
+                            <div class="flex justify-between mb-1">
+                                <span>Answered:</span>
+                                <span class="font-medium">{{ answered_count }}/{{ total_questions }}</span>
                             </div>
-                            <div id="word-count" class="text-slate-500">0 words</div>
+                            <div class="flex justify-between mb-1">
+                                <span>Earned:</span>
+                                <span class="font-medium">{{ earned_marks }}/{{ total_marks }}</span>
+                            </div>
                         </div>
-                        
-                        <!-- Progress bar for character usage -->
-                        <div class="h-1 w-full bg-slate-100 rounded-full overflow-hidden">
-                            <div id="char-progress" class="h-full bg-blue-600 transition-all duration-300" style="width: 0%;"></div>
-                        </div>
-                        
-                        <!-- Answer Hints based on grading type -->
-                        {% if question.grading_type == 'KEY_POINTS' and question.key_points %}
-                        <div class="p-3 bg-blue-50 rounded-lg text-sm">
-                            <span class="font-medium text-blue-800">💡 Tip:</span>
-                            <span class="text-blue-700"> Make sure to cover all the key points listed above for full marks.</span>
-                        </div>
-                        {% elif question.grading_type == 'COMBINATION' and question.required_items %}
-                        <div class="p-3 bg-blue-50 rounded-lg text-sm">
-                            <span class="font-medium text-blue-800">💡 Tip:</span>
-                            <span class="text-blue-700"> Include all required items. The order doesn't matter.</span>
-                        </div>
-                        {% elif question.grading_type == 'MULTIPLE' %}
-                        <div class="p-3 bg-blue-50 rounded-lg text-sm">
-                            <span class="font-medium text-blue-800">💡 Tip:</span>
-                            <span class="text-blue-700"> There are multiple acceptable ways to answer this question correctly.</span>
-                        </div>
-                        {% endif %}
                     </div>
-                    {% endif %}
+                </div>
+            </div>
 
-                    <!-- Navigation buttons -->
-                    <div class="flex justify-between mt-8 pt-4 border-t border-slate-100">
-                        <div>
+            <!-- Main Content - Question Area -->
+            <div class="flex-1">
+                {% if question %}
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+                    <!-- Question Header -->
+                    <div class="mb-6">
+                        <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center gap-2">
+                                <span class="text-lg font-bold text-slate-800">
+                                    Section {{ current_section.letter }} - Question {{ question.display_number }}
+                                </span>
+                                {% if question.part %}
+                                <span class="px-2 py-1 bg-slate-100 text-slate-600 rounded-full text-sm">
+                                    Part {{ question.part }}
+                                </span>
+                                {% endif %}
+                                <span class="px-2 py-1 bg-blue-100 text-blue-700 rounded-full text-sm">
+                                    {{ question.points }} marks
+                                </span>
+                                {% if question.question_type == 'TEXT' %}
+                                <span class="px-2 py-1 bg-purple-100 text-purple-700 rounded-full text-sm">
+                                    {{ question.answers_required }} answers required
+                                </span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        {% if current_section.instructions %}
+                        <p class="text-sm text-slate-500 mt-2 p-3 bg-slate-50 rounded-lg">
+                            {{ current_section.instructions }}
+                        </p>
+                        {% endif %}
+                        
+                        <!-- Question Text -->
+                        <div class="mt-4 p-4 bg-slate-50 rounded-xl">
+                            <p class="text-slate-800 text-lg">{{ question.text|linebreaks }}</p>
+                        </div>
+                    </div>
+
+                    <!-- Answer Form -->
+                    <form method="post" id="answer-form" action="{% url 'exams:exam_interface' pk=attempt.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="question_id" value="{{ question.id }}">
+                        <input type="hidden" name="next_question_id" id="next_question_id" value="{{ next_question.id|default:'' }}">
+                        <input type="hidden" name="prev_question_id" id="prev_question_id" value="{{ previous_question.id|default:'' }}">
+
+                        {% if question.question_type == 'MCQ' %}
+                            <!-- MCQ Options -->
+                            <div class="space-y-3">
+                                {% for choice in question.choices %}
+                                <label class="flex items-center p-4 border-2 rounded-xl cursor-pointer transition
+                                    {% if form.mcq_answer.value == choice.letter %}bg-blue-50 border-blue-300{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
+                                    <input type="radio" name="mcq_answer" value="{{ choice.letter }}" class="mr-3"
+                                           {% if form.mcq_answer.value == choice.letter %}checked{% endif %}>
+                                    <span class="font-medium text-slate-700">{{ choice.letter }}.</span>
+                                    <span class="ml-2 text-slate-600">{{ choice.text }}</span>
+                                </label>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <!-- Text Question with Multiple Answer Fields -->
+                            <div class="space-y-6">
+                                <div class="bg-blue-50 p-4 rounded-xl mb-4">
+                                    <p class="text-sm text-blue-800">
+                                        <span class="font-bold">📋 Instructions:</span> You need to provide 
+                                        <span class="font-bold">{{ question.answers_required }}</span> answer(s). 
+                                        Each correct answer is worth <span class="font-bold">{{ question.points_per_answer }}</span> points.
+                                        Total possible: <span class="font-bold">{{ question.points }}</span> points.
+                                    </p>
+                                </div>
+                                
+                                <div id="answer-fields-container" class="space-y-4">
+                                    <!-- Answer fields will be dynamically added here -->
+                                </div>
+                                
+                                <div class="flex gap-3">
+                                    <button type="button" onclick="addAnswerField()" 
+                                            class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition text-sm flex items-center gap-2">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                                        </svg>
+                                        Add Another Answer
+                                    </button>
+                                    <button type="button" onclick="removeLastAnswerField()" 
+                                            class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition text-sm flex items-center gap-2">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"></path>
+                                        </svg>
+                                        Remove Last
+                                    </button>
+                                </div>
+                                
+                                <!-- Hidden field to store combined answers as JSON -->
+                                <input type="hidden" name="text_answer" id="combined-answers" value="">
+                            </div>
+                        {% endif %}
+
+                        <!-- Navigation Buttons -->
+                        <div class="flex justify-between mt-8 pt-6 border-t">
                             {% if previous_question %}
-                            <button type="submit" name="prev" class="px-6 py-3 bg-white border border-slate-200 rounded-xl text-slate-700 font-medium hover:bg-slate-50 transition">
-                                ← Previous
+                            <button type="submit" name="prev" value="1" 
+                                    class="px-6 py-3 border border-slate-300 rounded-xl text-slate-700 font-semibold hover:bg-slate-50 transition">
+                                ← Previous Question
                             </button>
                             {% else %}
                             <div></div>
                             {% endif %}
-                        </div>
-
-                        <div class="space-x-3">
+                            
                             {% if next_question %}
-                            <button type="submit" name="next" class="px-6 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition">
-                                Next →
+                            <button type="submit" name="next" value="1" 
+                                    class="px-6 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 transition">
+                                Next Question →
                             </button>
                             {% else %}
-                            <button type="button" onclick="document.getElementById('submit-modal').classList.remove('hidden')" 
-                                    class="px-6 py-3 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition">
+                            <a href="{% url 'exams:exam_submit' pk=attempt.id %}" 
+                               class="px-6 py-3 bg-green-600 text-white rounded-xl font-semibold hover:bg-green-700 transition">
                                 Submit Exam
-                            </button>
+                            </a>
                             {% endif %}
                         </div>
-                    </div>
-                </form>
-            </div>
-        </div>
-
-        <!-- Question navigator sidebar -->
-        <div class="lg:col-span-1">
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 sticky top-4">
-                <h3 class="font-semibold text-slate-700 mb-3">Question Navigator</h3>
-                
-                {% for section in sections %}
-                <div class="mb-4">
-                    <div class="text-xs font-medium text-slate-500 mb-2 flex justify-between">
-                        <span>Section {{ section.letter }}</span>
-                        <span>{{ section.completed_count }}/{{ section.question_count }}</span>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1">
-                        {% for q in section.questions %}
-                        <button onclick="goToQuestion('{{ q.id }}')" 
-                                class="question-nav-btn aspect-square rounded text-xs font-medium transition
-                                       {% if q.id == question.id %}active
-                                       {% elif q.answered %}answered
-                                       {% else %}bg-slate-100 text-slate-600 hover:bg-slate-200{% endif %}
-                                       {% if q.grading_type %}has-tip{% endif %}"
-                                title="{{ q.display_number }} - {{ q.get_grading_type_display }}">
-                            {{ q.display_number }}
-                        </button>
-                        {% endfor %}
-                    </div>
+                    </form>
                 </div>
-                {% endfor %}
-                
-                <!-- Legend -->
-                <div class="mt-4 pt-3 border-t border-slate-100 text-xs">
-                    <div class="flex items-center mb-1"><span class="w-3 h-3 bg-green-500 rounded-full mr-2"></span> Answered</div>
-                    <div class="flex items-center mb-1"><span class="w-3 h-3 bg-blue-600 rounded-full mr-2"></span> Current</div>
-                    <div class="flex items-center"><span class="w-3 h-3 bg-slate-200 rounded-full mr-2"></span> Unanswered</div>
+                {% else %}
+                <!-- No Questions -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-12 text-center">
+                    <svg class="w-16 h-16 text-slate-400 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
+                    </svg>
+                    <h3 class="text-xl font-bold text-slate-700 mb-2">No Questions Available</h3>
+                    <p class="text-slate-500 mb-6">This exam doesn't have any questions yet.</p>
+                    <a href="{% url 'exams:student_dashboard' %}" 
+                       class="inline-flex items-center px-6 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 transition">
+                        Return to Dashboard
+                    </a>
                 </div>
-                
-                <!-- Grading Type Legend -->
-                <div class="mt-4 pt-3 border-t border-slate-100">
-                    <h4 class="text-sm font-medium text-slate-700 mb-2">Question Types</h4>
-                    <div class="space-y-1 text-xs">
-                        <div class="flex items-center"><span class="w-3 h-3 bg-blue-100 rounded-full mr-2"></span> Single Answer</div>
-                        <div class="flex items-center"><span class="w-3 h-3 bg-green-100 rounded-full mr-2"></span> Multiple Answers</div>
-                        <div class="flex items-center"><span class="w-3 h-3 bg-yellow-100 rounded-full mr-2"></span> Key Points</div>
-                        <div class="flex items-center"><span class="w-3 h-3 bg-purple-100 rounded-full mr-2"></span> Combination</div>
-                    </div>
-                </div>
-                
-                <!-- Marks Summary -->
-                <div class="mt-4 pt-3 border-t border-slate-100">
-                    <h4 class="text-sm font-medium text-slate-700 mb-2">Marks Summary</h4>
-                    {% for section in sections %}
-                    <div class="flex justify-between text-xs mb-1">
-                        <span>Section {{ section.letter }}</span>
-                        <span class="font-medium">
-                            0/{{ section.total_marks }}
-                        </span>
-                    </div>
-                    {% endfor %}
-                    <div class="flex justify-between text-sm font-bold mt-2 pt-1 border-t">
-                        <span>Total</span>
-                        <span>{{ earned_marks }}/{{ total_marks }}</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Submit confirmation modal -->
-    <div id="submit-modal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-        <div class="bg-white rounded-2xl max-w-md w-full p-6">
-            <h3 class="text-xl font-bold text-slate-800 mb-2">Submit Exam?</h3>
-            <p class="text-slate-600 mb-6">
-                You have answered {{ answered_count }} out of {{ total_questions }} questions.
-                {% if unanswered_count > 0 %}
-                <span class="text-amber-600 font-medium">{{ unanswered_count }} questions are unanswered.</span>
                 {% endif %}
-            </p>
-            
-            <!-- Show grading type summary -->
-            {% if text_questions_count > 0 %}
-            <div class="mb-4 p-3 bg-blue-50 rounded-lg text-sm">
-                <span class="font-medium text-blue-800">📝 Text Questions:</span>
-                <span class="text-blue-600"> {{ text_questions_count }} question(s) will be auto-graded based on their type.</span>
-            </div>
-            {% endif %}
-            
-            <div class="flex gap-3">
-                <button onclick="document.getElementById('submit-modal').classList.add('hidden')" 
-                        class="flex-1 px-4 py-3 bg-slate-100 text-slate-700 rounded-xl font-medium hover:bg-slate-200 transition">
-                    Continue Reviewing
-                </button>
-                <form method="post" action="{% url 'exams:exam_submit' pk=attempt.id %}" class="flex-1">
-                    {% csrf_token %}
-                    <button type="submit" class="w-full px-4 py-3 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition">
-                        Submit Now
-                    </button>
-                </form>
             </div>
         </div>
     </div>
 </div>
-{% endblock %}
 
-{% block extra_js %}
 <script>
-    // Timer functionality (same as before)
-    {% if attempt.is_first_attempt %}
-        let totalSeconds = {{ time_remaining_seconds }};
-        const timerEl = document.getElementById('timer');
-        
-        function updateTimer() {
-            if (totalSeconds <= 0) {
-                clearInterval(timerInterval);
-                document.getElementById('answer-form').submit();
-                return;
-            }
-            totalSeconds--;
-            const mins = Math.floor(totalSeconds / 60);
-            const secs = totalSeconds % 60;
-            timerEl.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
-            if (totalSeconds < 300) timerEl.classList.add('timer-warning');
-        }
-        
-        const timerInterval = setInterval(updateTimer, 1000);
-    {% else %}
-        let elapsedSeconds = {{ time_elapsed_seconds|default:0 }};
-        const elapsedTimerEl = document.getElementById('elapsed-timer');
-        
-        function updateElapsedTimer() {
-            elapsedSeconds++;
-            const mins = Math.floor(elapsedSeconds / 60);
-            const secs = elapsedSeconds % 60;
-            elapsedTimerEl.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
-        }
-        
-        setInterval(updateElapsedTimer, 1000);
-    {% endif %}
+// Timer functionality - ONLY for first attempts
+{% if attempt.is_first_attempt %}
+let totalSeconds = {{ time_remaining_seconds }};
+let autoSubmitTriggered = false;
+const timerElement = document.getElementById('timer');
 
-    // Navigation functions
-    function goToQuestion(questionId) {
-        const form = document.getElementById('answer-form');
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = 'go_to';
-        input.value = questionId;
-        form.appendChild(input);
+function updateTimer() {
+    if (totalSeconds <= 0 && !autoSubmitTriggered) {
+        autoSubmitTriggered = true;
+        
+        // Create a form for silent auto-submission
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = "{% url 'exams:exam_submit' pk=attempt.id %}";
+        form.style.display = 'none';
+        
+        // Add CSRF token
+        const csrfInput = document.createElement('input');
+        csrfInput.type = 'hidden';
+        csrfInput.name = 'csrfmiddlewaretoken';
+        csrfInput.value = '{{ csrf_token }}';
+        form.appendChild(csrfInput);
+        
+        // Add auto flag
+        const autoInput = document.createElement('input');
+        autoInput.type = 'hidden';
+        autoInput.name = 'auto';
+        autoInput.value = '1';
+        form.appendChild(autoInput);
+        
+        document.body.appendChild(form);
         form.submit();
+        return;
     }
     
-    function goToFirstQuestionInSection(sectionId) {
-        // Find first question in section
-        const sections = {{ sections|safe }};
-        for (const section of sections) {
-            if (section.id === sectionId && section.questions.length > 0) {
-                goToQuestion(section.questions[0].id);
-                break;
-            }
-        }
+    totalSeconds--;
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    timerElement.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    
+    // Warning class when less than 5 minutes
+    if (totalSeconds < 300) {
+        timerElement.classList.add('timer-warning');
     }
+}
 
-    // Character count for text answers
-    {% if question.question_type != 'MCQ' %}
-    const textarea = document.getElementById('text-answer');
-    const charCount = document.getElementById('char-count');
-    const wordCount = document.getElementById('word-count');
-    const charProgress = document.getElementById('char-progress');
-    const maxLength = {{ question.max_length }};
-    
-    function updateTextStats() {
-        const text = textarea.value;
-        const length = text.length;
-        
-        charCount.textContent = length;
-        const percentage = (length / maxLength) * 100;
-        charProgress.style.width = percentage + '%';
-        
-        if (percentage > 90) {
-            charProgress.classList.remove('bg-blue-600');
-            charProgress.classList.add('bg-red-500');
-        } else {
-            charProgress.classList.remove('bg-red-500');
-            charProgress.classList.add('bg-blue-600');
-        }
-        
-        const words = text.trim() === '' ? [] : text.trim().split(/\s+/);
-        wordCount.textContent = words.length + ' words';
+// Start timer
+setInterval(updateTimer, 1000);
+{% endif %}
+
+// Question navigation
+function goToQuestion(questionId) {
+    const form = document.getElementById('answer-form');
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'go_to';
+    input.value = questionId;
+    form.appendChild(input);
+    form.submit();
+}
+
+function goToFirstQuestionInSection(sectionId) {
+    {% for section in sections %}
+    {% if section.id %}
+    if ('{{ section.id }}' === sectionId) {
+        {% if section.questions.0.id %}
+        goToQuestion('{{ section.questions.0.id }}');
+        {% endif %}
     }
-    
-    textarea.addEventListener('input', updateTextStats);
-    updateTextStats();
     {% endif %}
+    {% endfor %}
+}
 
-    // Browser leave tracking for first attempts
-    {% if attempt.is_first_attempt %}
-    window.addEventListener('blur', function() {
+// For text questions with multiple answer fields
+{% if question and question.question_type != 'MCQ' %}
+let answerFields = [];
+const answersRequired = {{ question.answers_required|default:1 }};
+const maxLength = {{ question.max_length|default:1000 }};
+
+function initAnswerFields() {
+    // Check if there are existing answers
+    const existingAnswer = document.querySelector('[name="text_answer"]')?.value;
+    if (existingAnswer) {
+        try {
+            const parsed = JSON.parse(existingAnswer);
+            if (Array.isArray(parsed)) {
+                answerFields = parsed;
+            }
+        } catch (e) {
+            // If it's a plain string, put it in first field
+            answerFields = [existingAnswer];
+        }
+    }
+    
+    // Ensure we have at least one field
+    if (answerFields.length === 0) {
+        answerFields = [''];
+    }
+    
+    renderAnswerFields();
+}
+
+function renderAnswerFields() {
+    const container = document.getElementById('answer-fields-container');
+    if (!container) return;
+    
+    let html = '';
+    answerFields.forEach((value, index) => {
+        const fieldNumber = index + 1;
+        const isRequired = index < answersRequired;
+        html += `
+            <div class="border-2 rounded-xl p-4 ${isRequired ? 'border-blue-200 bg-blue-50/30' : 'border-slate-200 bg-white'}">
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-sm font-medium ${isRequired ? 'text-blue-700' : 'text-slate-600'}">
+                        Answer #${fieldNumber} ${isRequired ? '(Required)' : '(Optional)'}
+                    </label>
+                    <span class="text-xs text-slate-500 char-count-${index}">${value.length}/${maxLength}</span>
+                </div>
+                <textarea 
+                    oninput="updateAnswer(${index}, this.value)"
+                    class="w-full px-4 py-3 border-2 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono answer-field
+                           ${isRequired ? 'border-blue-200' : 'border-slate-200'}"
+                    rows="${Math.min(8, Math.max(3, Math.ceil(value.length / 50) + 2))}"
+                    maxlength="${maxLength}"
+                    placeholder="Enter your answer #${fieldNumber} here...">${value.replace(/"/g, '&quot;')}</textarea>
+            </div>
+        `;
+    });
+    
+    container.innerHTML = html;
+    
+    // Show warning if not enough answers
+    const filledCount = answerFields.filter(a => a.trim().length > 0).length;
+    let warningDiv = document.getElementById('answer-warning');
+    
+    if (filledCount < answersRequired) {
+        if (!warningDiv) {
+            const warning = document.createElement('div');
+            warning.id = 'answer-warning';
+            warning.className = 'bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-700 mt-4';
+            warning.innerHTML = `
+                <span class="font-bold">⚠️ Warning:</span> You need to provide ${answersRequired} answer(s). 
+                You currently have ${filledCount} answer(s) with content.
+            `;
+            container.parentNode.insertBefore(warning, container.nextSibling);
+        } else {
+            warningDiv.innerHTML = `
+                <span class="font-bold">⚠️ Warning:</span> You need to provide ${answersRequired} answer(s). 
+                You currently have ${filledCount} answer(s) with content.
+            `;
+        }
+    } else if (warningDiv) {
+        warningDiv.remove();
+    }
+    
+    updateCombinedField();
+}
+
+function addAnswerField() {
+    answerFields.push('');
+    renderAnswerFields();
+}
+
+function removeLastAnswerField() {
+    if (answerFields.length > 1) {
+        answerFields.pop();
+        renderAnswerFields();
+    } else {
+        alert('You need at least one answer field.');
+    }
+}
+
+function updateAnswer(index, value) {
+    answerFields[index] = value;
+    
+    // Update character count
+    const charCount = document.querySelector(`.char-count-${index}`);
+    if (charCount) {
+        charCount.textContent = `${value.length}/${maxLength}`;
+    }
+    
+    // Auto-expand textarea
+    const textarea = event.target;
+    textarea.rows = Math.min(8, Math.max(3, Math.ceil(value.length / 50) + 2));
+    
+    renderAnswerFields(); // Re-render to update warning
+}
+
+function updateCombinedField() {
+    const combinedField = document.getElementById('combined-answers');
+    if (combinedField) {
+        // Filter out empty answers
+        const nonEmpty = answerFields.filter(a => a.trim().length > 0);
+        combinedField.value = JSON.stringify(nonEmpty);
+    }
+}
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', function() {
+    initAnswerFields();
+});
+{% endif %}
+
+// Browser leave detection - ONLY for first attempts
+{% if attempt.is_first_attempt %}
+let hasLeft = false;
+document.addEventListener('visibilitychange', function() {
+    if (document.hidden && !hasLeft) {
+        hasLeft = true;
         fetch("{% url 'exams:exam_interface' pk=attempt.id %}", {
             method: 'POST',
             headers: {
@@ -474,12 +505,9 @@
                 'Content-Type': 'application/x-www-form-urlencoded',
             },
             body: 'type=browser_leave'
-        }).then(res => res.json()).then(data => {
-            if (data.count >= 3) {
-                alert('You have left the exam page too many times. The exam will be auto-submitted.');
-            }
         });
-    });
-    {% endif %}
+    }
+});
+{% endif %}
 </script>
 {% endblock %}

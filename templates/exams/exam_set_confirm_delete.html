@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Delete Exam Set | Spaces{% endblock %}
+
+{% block content %}
+<div class="max-w-md mx-auto px-4 py-12">
+    <div class="bg-white rounded-2xl shadow-lg border border-red-200 p-8">
+        <div class="text-center mb-6">
+            <div class="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg class="w-10 h-10 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-800">Delete Exam Set</h1>
+            <p class="text-slate-600 mt-2">Are you sure you want to delete "<strong>{{ object.title }}</strong>"?</p>
+        </div>
+        
+        <div class="bg-red-50 rounded-xl p-4 mb-6">
+            <p class="text-sm text-red-700">
+                <span class="font-bold">Warning:</span> This will permanently delete:
+            </p>
+            <ul class="text-sm text-red-600 mt-2 list-disc list-inside">
+                <li>The exam set "{{ object.title }}"</li>
+                <li>All {{ object.questions.count }} questions in this exam</li>
+                <li>All student attempts and records</li>
+            </ul>
+            <p class="text-sm text-red-700 mt-2 font-bold">This action cannot be undone!</p>
+        </div>
+        
+        <form method="post">
+            {% csrf_token %}
+            <div class="flex gap-3">
+                <a href="{% url 'exams:exam_set_detail' object.id %}" 
+                   class="flex-1 px-4 py-3 border border-slate-300 rounded-xl text-slate-700 font-semibold text-center hover:bg-slate-50 transition">
+                    Cancel
+                </a>
+                <button type="submit" 
+                        class="flex-1 px-4 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition">
+                    Yes, Delete
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
